@@ -4,7 +4,6 @@ import { Prisma, OrderStatus } from "@prisma/client";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
   isValidBangladeshMobile,
   normalizeBangladeshPhone,
@@ -67,6 +66,7 @@ export async function createManualOrder(
     };
   }
 
+  const { prisma } = await import("@/lib/prisma");
   const socialRequest = String(formData.get("socialRequestId") || "").trim();
   const checkoutRequestId = /^social-[a-f0-9]{64}$/.test(socialRequest) ? socialRequest : undefined;
   if (checkoutRequestId && await prisma.order.findUnique({ where: { checkoutRequestId }, select: { id: true } })) return { success: true, message: "Order already created." };

@@ -24,7 +24,7 @@ WORKDIR /app
 COPY package.json package-lock.json* ./
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
-RUN npm ci
+RUN npm ci --include=dev
 
 FROM base AS builder
 WORKDIR /app
@@ -32,7 +32,12 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-RUN npm run build
+ARG NEXT_PUBLIC_FB_PIXEL_ID
+ARG NEXT_PUBLIC_SITE_DESCRIPTION
+ARG NEXT_PUBLIC_SITE_NAME
+ARG NEXT_PUBLIC_SITE_URL
+# Build-only placeholder; real DATABASE_URL and NEXTAUTH_SECRET are provided at runtime.
+RUN DATABASE_URL=mysql://root:placeholder@127.0.0.1:3306/placeholder NEXTAUTH_SECRET=build-only-placeholder npm run build
 
 FROM base AS runner
 WORKDIR /app

@@ -67,6 +67,9 @@ export async function createManualOrder(
     };
   }
 
+  const socialRequest = String(formData.get("socialRequestId") || "").trim();
+  const checkoutRequestId = /^social-[a-f0-9]{64}$/.test(socialRequest) ? socialRequest : undefined;
+  if (checkoutRequestId && await prisma.order.findUnique({ where: { checkoutRequestId }, select: { id: true } })) return { success: true, message: "Order already created." };
   const pageId = String(formData.get("pageId") || "").trim();
   const sourceId = String(formData.get("sourceId") || "").trim();
   const courier = String(formData.get("courier") || "").trim();
@@ -221,6 +224,7 @@ export async function createManualOrder(
       const order = await tx.order.create({
         data: {
           invoiceId,
+          checkoutRequestId,
           sourceId,
           pageId,
           customerName,

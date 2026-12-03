@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+.env*
+*.pem
+**/firebase-admin.json
+**/*-firebase-adminsdk-*.json
+**/google-services.json
+coverage
+*.tsbuildinfo
+npm-debug.log*

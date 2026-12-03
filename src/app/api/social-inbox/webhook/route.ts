@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { getConfig, appSecret, hash, same, signValid, clean, channelToken, graph } from "@/lib/social-inbox";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -10,6 +9,7 @@ export async function GET(req:NextRequest){
 }
 type Event={externalId:string;name:string;kind:string;mid:string;text:string;media:{type:string;url:string}[];date:Date;direction:string};
 async function ingest(channelId:string,e:Event){
+ const { prisma } = await import("@/lib/prisma");
  const key=hash(channelId+":"+e.kind+":"+e.mid);
  const conversation=await prisma.socialInboxConversation.upsert({where:{channelId_kind_externalId:{channelId,kind:e.kind,externalId:e.externalId}},create:{channelId,kind:e.kind,externalId:e.externalId,name:e.name,preview:e.text||"Media message",unread:false,lastActivity:e.date},update:{}});
  const inserted=await prisma.socialInboxMessage.createMany({data:[{conversationId:conversation.id,externalId:e.mid,dedupeKey:key,direction:e.direction,text:e.text,media:e.media,createdAt:e.date}],skipDuplicates:true});
@@ -22,6 +22,7 @@ export async function POST(req:NextRequest){
  if(raw.length>2_000_000)return new Response("Too large",{status:413});
  const config=await getConfig();
  if(!config||!signValid(raw,appSecret(config),req.headers.get("x-hub-signature-256")||""))return new Response("Forbidden",{status:403});
+ const { prisma } = await import("@/lib/prisma");
  try{
  const payload=JSON.parse(raw),platform=payload.object==="page"?"FACEBOOK":payload.object==="instagram"?"INSTAGRAM":"";
  if(!platform)return NextResponse.json({ok:true});

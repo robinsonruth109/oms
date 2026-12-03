@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { encryptSecret } from "@/lib/shop-settings-crypto";
 import { inboxSession, clean, hash, graph, channelToken, getConfig } from "@/lib/social-inbox";
 export const dynamic="force-dynamic";
@@ -7,6 +6,7 @@ export const runtime="nodejs";
 const fail=(message:string,status=400)=>NextResponse.json({ok:false,message},{status});
 export async function GET(){
  if(!await inboxSession(true))return fail("Forbidden",403);
+ const { prisma } = await import("@/lib/prisma");
  const [config,channels,pages,sources]=await Promise.all([
  getConfig(),prisma.socialInboxChannel.findMany({select:{id:true,platform:true,externalId:true,name:true,pageId:true,sourceId:true,enabled:true,lastWebhookAt:true,subscribedAt:true},orderBy:{name:"asc"}}),
  prisma.page.findMany({where:{status:true},select:{id:true,name:true}}),prisma.orderSource.findMany({where:{status:true},select:{id:true,name:true}})]);
@@ -14,6 +14,7 @@ export async function GET(){
 }
 export async function POST(req:NextRequest){
  if(!await inboxSession(true))return fail("Forbidden",403);
+ const { prisma } = await import("@/lib/prisma");
  if(req.headers.get("origin")&&req.headers.get("origin")!==new URL(process.env.NEXTAUTH_URL||req.url).origin)return fail("Invalid origin",403);
  try{
  const b=await req.json();

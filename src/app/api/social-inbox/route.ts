@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { inboxSession, activeConversation, channelToken, graph, hash, clean, openWindow } from "@/lib/social-inbox";
 import { createProductMediaDownloadUrl } from "@/lib/product-media-storage";
 import { createManualOrder } from "@/app/dashboard/orders/actions";
@@ -10,6 +9,7 @@ export const runtime="nodejs";
 const fail=(message:string,status=400)=>NextResponse.json({ok:false,message},{status});
 export async function GET(req:NextRequest){
  if(!await inboxSession())return fail("Forbidden",403);
+ const { prisma } = await import("@/lib/prisma");
  const q=req.nextUrl.searchParams,id=q.get("id");
  if(q.get("mode")==="options"){
  const [channels,couriers]=await Promise.all([prisma.socialInboxChannel.findMany({where:{enabled:true},select:{id:true,platform:true,name:true}}),prisma.courier.findMany({where:{status:true},select:{slug:true,name:true}})]);
@@ -33,6 +33,7 @@ export async function GET(req:NextRequest){
 }
 export async function POST(req:NextRequest){
  const session=await inboxSession();if(!session)return fail("Forbidden",403);
+ const { prisma } = await import("@/lib/prisma");
  if(req.headers.get("origin")&&req.headers.get("origin")!==new URL(process.env.NEXTAUTH_URL||req.url).origin)return fail("Invalid origin",403);
  try{
  const b=await req.json(),c=await activeConversation(clean(b.id));if(!c)return fail("Conversation unavailable",404);

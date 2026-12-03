@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual, createHmac } from "node:crypto";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { decryptSecret } from "@/lib/shop-settings-crypto";
 import { metaGraphVersion } from "@/lib/meta-ads/client";
 
@@ -23,7 +22,9 @@ export async function graph(path:string,token:string,params:Record<string,string
  return data;
 }
 export function clean(v:unknown,max=191){return typeof v==="string"?v.trim().slice(0,max):""}
-export async function getConfig(){return prisma.socialInboxConfig.findUnique({where:{id:"default"}})}
+export async function getConfig(){ const { prisma } = await import("@/lib/prisma");
+return prisma.socialInboxConfig.findUnique({where:{id:"default"}})}
 export function appSecret(config:{appSecret:string}){return decryptSecret(JSON.parse(config.appSecret))}
-export async function activeConversation(id:string){return prisma.socialInboxConversation.findFirst({where:{id,channel:{enabled:true}},include:{channel:true}})}
+export async function activeConversation(id:string){ const { prisma } = await import("@/lib/prisma");
+return prisma.socialInboxConversation.findFirst({where:{id,channel:{enabled:true}},include:{channel:true}})}
 export const openWindow=(date:Date|null)=>!!date&&Date.now()-date.getTime()<24*60*60*1000;

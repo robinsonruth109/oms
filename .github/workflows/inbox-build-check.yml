@@ -1,7 +1,7 @@
 name: Inbox build check
 on:
   push:
-    branches: [fix/unified-inbox-build]
+    branches: [fix/unified-inbox-build, fix/inbox-railway-build]
 permissions:
   contents: read
 jobs:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm ci
+      - run: npm ci --include=dev
       - run: npx prisma validate
       - run: npx tsc --noEmit
       - run: npm run build

@@ -1,0 +1,22 @@
+name: Inbox build check
+on:
+  push:
+    branches: [fix/unified-inbox-build]
+permissions:
+  contents: read
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: mysql://root:password@localhost:3306/placeholder
+      NEXTAUTH_SECRET: ci-placeholder-not-production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npx prisma validate
+      - run: npx tsc --noEmit
+      - run: npm run build

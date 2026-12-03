@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getConfig, appSecret, hash, same, signValid, clean } from "@/lib/social-inbox";
+import { getConfig, appSecret, hash, same, signValid, clean, channelToken, graph } from "@/lib/social-inbox";
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
 export async function GET(req:NextRequest){
@@ -26,7 +26,7 @@ export async function POST(req:NextRequest){
  const payload=JSON.parse(raw),platform=payload.object==="page"?"FACEBOOK":payload.object==="instagram"?"INSTAGRAM":"";
  if(!platform)return NextResponse.json({ok:true});
  for(const entry of (Array.isArray(payload.entry)?payload.entry:[])){
- const channel=await prisma.socialInboxChannel.findFirst({where:{platform,externalId:String(entry.id),enabled:true},select:{id:true,externalId:true}});
+ const channel=await prisma.socialInboxChannel.findFirst({where:{platform,externalId:String(entry.id),enabled:true},select:{id:true,externalId:true,tokenEncrypted:true,tokenIv:true,tokenTag:true}});
  if(!channel)continue;
  for(const m of (Array.isArray(entry.messaging)?entry.messaging:[])){
  const msg=m.message;
@@ -37,6 +37,7 @@ export async function POST(req:NextRequest){
  const ms=Number(m.timestamp),date=Number.isFinite(ms)&&ms>0?new Date(ms):new Date();
  const media=(Array.isArray(msg.attachments)?msg.attachments:[]).flatMap((a:{type?:string;payload?:{url?:string}})=>{const url=clean(a.payload?.url,4000);return url.startsWith("https://")?[{type:clean(a.type,30),url}]:[]}).slice(0,20);
  await ingest(channel.id,{externalId:person,name:"Contact "+person,kind:"DM",mid:String(msg.mid),text:clean(msg.text,20000),media,date,direction:echo?"OUT":"IN"});
+ if(!echo){const current=await prisma.socialInboxConversation.findUnique({where:{channelId_kind_externalId:{channelId:channel.id,kind:"DM",externalId:person}},select:{id:true,name:true}});if(current?.name==="Contact "+person){try{const profile=await graph(encodeURIComponent(person),channelToken(channel),{fields:platform==="INSTAGRAM"?"name,username":"first_name,last_name"});const name=clean(platform==="INSTAGRAM"?(profile.name||profile.username):[profile.first_name,profile.last_name].filter(Boolean).join(" "));if(name)await prisma.socialInboxConversation.updateMany({where:{id:current.id,name:current.name},data:{name}})}catch{/* Profile permissions vary; preserve the conversation. */}}}
  }
  for(const change of (Array.isArray(entry.changes)?entry.changes:[])){
  const v=change.value||{};

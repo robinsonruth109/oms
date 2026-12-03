@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { inboxSession, activeConversation, channelToken, graph, hash, clean, openWindow } from "@/lib/social-inbox";
+import { createProductMediaDownloadUrl } from "@/lib/product-media-storage";
 import { createManualOrder } from "@/app/dashboard/orders/actions";
 import { getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { isValidBangladeshMobile, normalizeBangladeshPhone } from "@/lib/phone-normalization";
@@ -16,7 +17,7 @@ export async function GET(req:NextRequest){
  }
  if(q.get("mode")==="products"){
  const term=clean(q.get("q"),100);
- const products=await prisma.product.findMany({where:{status:true,...(term?{OR:[{sku:{contains:term}},{name:{contains:term}},{parent:{sku:{contains:term}}}]}:{})},select:{id:true,sku:true,name:true,sellingPrice:true},take:25,orderBy:{sku:"asc"}});
+ const products=await prisma.product.findMany({where:{status:true,...(term?{OR:[{sku:{contains:term}},{name:{contains:term}},{parent:{sku:{contains:term}}}]}:{})},select:{id:true,sku:true,name:true,sellingPrice:true,media:{where:{kind:"IMAGE"},select:{id:true,originalFileName:true},orderBy:[{isPrimary:"desc"},{sortOrder:"asc"}],take:8}},take:25,orderBy:{sku:"asc"}});
  return NextResponse.json({ok:true,products:products.map(p=>({...p,sellingPrice:Number(p.sellingPrice)}))});
  }
  if(id){
@@ -39,6 +40,18 @@ export async function POST(req:NextRequest){
  if(b.action==="read"){await prisma.socialInboxConversation.update({where:{id:c.id},data:{unread:b.unread===true}});return NextResponse.json({ok:true});}
  if(b.action==="status"){if(!["OPEN","SPAM","ORDERED","TRASH","FOLLOW_UP"].includes(b.status))return fail("Invalid status");await prisma.socialInboxConversation.update({where:{id:c.id},data:{status:b.status}});return NextResponse.json({ok:true});}
  if(b.action==="contact"){const phone=normalizeBangladeshPhone(clean(b.phone)),name=clean(b.name),address=clean(b.address,2000);if(phone&&!isValidBangladeshMobile(phone))return fail("Invalid Bangladesh phone.");await prisma.socialInboxConversation.update({where:{id:c.id},data:{name:name||c.name,phone:phone||null,address:address||null}});return NextResponse.json({ok:true});}
+ if(b.action==="productImage"){
+ if(c.kind!=="DM"||!openWindow(c.lastInboundAt))return fail("Active DM reply window required.");
+ const media=await prisma.productMedia.findFirst({where:{id:clean(b.mediaId),kind:"IMAGE",product:{status:true}},select:{id:true,objectKey:true,product:{select:{name:true,sku:true}}}});
+ if(!media)return fail("Product image not available.");
+ const result=await graph(c.channel.externalId+"/messages",channelToken(c.channel),{},"POST",{recipient:{id:c.externalId},message:{attachment:{type:"image",payload:{url:createProductMediaDownloadUrl(media.objectKey,1800),is_reusable:false}}},...(c.channel.platform==="FACEBOOK"?{messaging_type:"RESPONSE"}:{})});
+ const mid=String(result.message_id||"");if(!mid)return fail("Meta did not confirm image send.");
+ const text="Product image: "+media.product.sku+" — "+media.product.name;
+ const key=hash(c.channelId+":"+c.kind+":"+mid);
+ await prisma.socialInboxMessage.upsert({where:{dedupeKey:key},create:{conversationId:c.id,dedupeKey:key,externalId:mid,direction:"OUT",text,actor},update:{text,actor}});
+ await prisma.socialInboxConversation.update({where:{id:c.id},data:{preview:text,lastActivity:new Date()}});
+ return NextResponse.json({ok:true});
+ }
  if(b.action==="reply"||b.action==="note"){
  const body=clean(b.text,2000),request=clean(b.requestId);
  if(!body||!request||!/^[-a-zA-Z0-9]{16,100}$/.test(request))return fail("Message and request ID required.");

@@ -419,7 +419,8 @@ export default function DashboardShopSettingsPage() {
             </div>
           </section>
 
-          <CourierIntegrations />
+          <section className="rounded-2xl border bg-white p-5"><h2 className="text-lg font-bold">Social Connections</h2><p className="mt-1 text-sm text-slate-500">Configure Facebook Pages, linked Instagram accounts and inbox webhooks.</p><a href="/dashboard/shop-settings/social-connections" className="mt-3 inline-block rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Manage Social Connections</a></section>
+        <CourierIntegrations />
 
           <div className="sticky bottom-4 z-10 rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-xl backdrop-blur">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

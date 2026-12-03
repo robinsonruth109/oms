@@ -84,6 +84,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Order Management",
     items: [
+      { href: "/dashboard/unified-inbox", label: "Unified Inbox", icon: Megaphone, roles: ["ADMIN", "AGENT", "NOTE_AGENT"] },
       { href: "/dashboard/orders", label: "Orders", icon: ShoppingBag, roles: ["ADMIN", "AGENT", "NOTE_AGENT"] },
       { href: "/dashboard/all-orders", label: "All Orders", icon: Boxes, roles: ["ADMIN", "MANAGER", "AGENT", "NOTE_AGENT"] },
       { href: "/dashboard/pending-orders", label: "Pending Orders", icon: PackageSearch, roles: ["ADMIN", "AGENT"] },
@@ -154,6 +155,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/dashboard/sources", label: "Source Master", icon: Gauge, roles: ["ADMIN"] },
       { href: "/dashboard/integrations", label: "Integrations", icon: Boxes, roles: ["ADMIN"] },
       { href: "/dashboard/shop-settings", label: "Shop Settings", icon: Settings, roles: ["ADMIN"] },
+      { href: "/dashboard/shop-settings/social-connections", label: "Social Connections", icon: Megaphone, roles: ["ADMIN"] },
     ],
   },
   {

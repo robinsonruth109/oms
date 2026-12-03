@@ -95,6 +95,9 @@ function isAllowed(pathname: string, role: string, userId: string) {
     );
   }
 
+  if (pathname === "/dashboard/unified-inbox" || pathname.startsWith("/dashboard/unified-inbox/")) return ["ADMIN", "AGENT", "NOTE_AGENT"].includes(role);
+  if (pathname === "/dashboard/shop-settings/social-connections" || pathname.startsWith("/dashboard/shop-settings/social-connections/")) return role === "ADMIN";
+
   if (role === "NOTE_AGENT") {
     return (
       pathname === "/dashboard/orders" ||

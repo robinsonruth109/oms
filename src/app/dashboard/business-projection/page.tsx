@@ -43,7 +43,7 @@ export default async function BusinessProjectionPage() {
  const fallback = Number(settings?.defaultDollarRate)||127.5;
  const coverage = ratio(mature.verified,mature.shipped);
  const ready = mature.shipped>=30 && coverage>=0.6 && mature.verifiedDelivered>0 && recent.shipped>0;
- const provisional = mature.missingCosts>0 || mature.unsupportedCurrencies.length>0 || recent.unsupportedCurrencies.length>0 || coverage<.9;
+ const provisional = mature.missingCosts>0 || recent.missingCosts>0 || mature.unsupportedCurrencies.length>0 || recent.unsupportedCurrencies.length>0 || coverage<.9;
  const enabledAccounts=accounts.filter(a=>a.enabled && a.connection.status);
  const incompleteAds=enabledAccounts.length===0 || accounts.some((a,i)=>a.enabled&&a.connection.status&&(!status[i].ok||!a.lastSyncAt||a.lastSyncAt<bangladeshDateStartUtc(shift(today,-2))||/FAIL|ERROR/i.test(a.lastSyncStatus||"")));
  const contribution = mature.revenue-mature.cogs-mature.deliveryCost-mature.returnCost;
@@ -82,7 +82,7 @@ export default async function BusinessProjectionPage() {
   if(c.status==="UNVERIFIED"||c.status==="UNKNOWN"||c.status==="NOT_FOUND"){group="Status unverified";action="Check Meta connection and permissions; do not scale.";}
   else if(c.status!=="ACTIVE"||c.activeAds===0){group="Inactive / no active ads";action="No scaling recommendation. Review before restarting.";}
   else if(!c.fresh||!c.valid||benchmark===null||benchmark<=0||(!relative&&!c.mapped)){action="Refresh insights, verify currency and product mapping, and establish a CPA benchmark.";}
-  else if(c.purchases>=10&&cpa!==null&&cpa<=benchmark*0.7&&cpa7!==null&&c.purchases7>=3&&cpa7<=benchmark){group="Performing ads";action=relative?"Lower CPA than peers; verify product margin before considering any budget increase.":"Consider a small budget increase; recheck CPA and delivered-order margin after 3 days.";}
+  else if(c.spend>0&&c.spend7>0&&c.purchases>=10&&cpa!==null&&cpa<=benchmark*0.7&&cpa7!==null&&c.purchases7>=3&&cpa7<=benchmark){group="Performing ads";action=relative?"Lower CPA than peers; verify product margin before considering any budget increase.":"Consider a small budget increase; recheck CPA and delivered-order margin after 3 days.";}
   else if((c.purchases>=5&&cpa!==null&&cpa>benchmark*(relative?1.3:1))||(c.purchases===0&&c.spend>=benchmark*3)||(c.purchases7>=5&&cpa7!==null&&cpa7>benchmark*(relative?1.3:1))){group="Need to upgrade ads";action="Review creative, offer, audience, landing page and purchase tracking; test changes before increasing spend.";}
   return {...c,cpa,cpa7,group,action};
  }).filter(c=>c.spend>0||c.status==="ACTIVE"||c.status==="UNVERIFIED").sort((a,b)=>b.spend-a.spend);
@@ -97,7 +97,7 @@ export default async function BusinessProjectionPage() {
  const expected=scenarios[1];
  const warnings:string[]=[];
  if(!ready)warnings.push("Forecast requires at least 30 mature shipments, 60% verified settlement coverage, verified deliveries and recent shipments.");
- if(mature.missingCosts>0)warnings.push(count(mature.missingCosts)+" mature delivered product line(s) lack buying cost. The forecast uses recorded costs only and can overstate profit; update Product Master.");
+ if(mature.missingCosts>0||recent.missingCosts>0)warnings.push("Missing buying cost: "+count(mature.missingCosts)+" mature and "+count(recent.missingCosts)+" recent delivered product lines (overlapping cohorts). Reported profit may be overstated; update Product Master.");
  if(mature.unsupportedCurrencies.length||recent.unsupportedCurrencies.length)warnings.push("Unsupported ad currencies: "+[...new Set([...mature.unsupportedCurrencies,...recent.unsupportedCurrencies])].join(", ")+". Forecast excludes affected spend.");
  if(relative)warnings.push(peerMedian===null?"No reliable financial or peer CPA benchmark. Collect more purchase data.":"Financial CPA target unavailable; campaign groups use the median CPA of eligible active peers. This is relative efficiency, not profitability.");
  if(coverage<.9)warnings.push("Settlement coverage is incomplete. Verified parcels may not represent pending parcels; upload settlement files before making major budget decisions.");

@@ -136,6 +136,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: "/dashboard/daily-source-status", label: "Daily Source Status", icon: Activity, roles: ["ADMIN"] },
       { href: "/dashboard/product-report", label: "Product Report", icon: ListChecks, roles: ["ADMIN"] },
       { href: "/dashboard/profit-margin", label: "Profit Margin", icon: CircleDollarSign, roles: ["ADMIN"] },
+      { href: "/dashboard/business-projection", label: "Business Projection", icon: BarChart3, roles: ["ADMIN"] },
       { href: "/dashboard/finance/daily-costing", label: "Daily Costing", icon: ReceiptText, roles: ["ADMIN"] },
       { href: "/dashboard/finance/office-daily-costing", label: "Office Daily Costing", icon: ReceiptText, roles: ["ADMIN", "MANAGER"] },
       { href: "/dashboard/finance/salary", label: "Salary Management", icon: CircleDollarSign, roles: ["ADMIN"] },

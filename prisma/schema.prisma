@@ -2451,3 +2451,63 @@ model StaffEmploymentEvent {
   @@index([createdAt])
 }
 
+
+
+model SocialInboxConfig {
+  id String @id
+  appSecret String @db.Text
+  verifyTokenHash String
+  updatedAt DateTime @updatedAt
+}
+
+model SocialInboxChannel {
+  id String @id @default(uuid())
+  platform String
+  externalId String
+  name String
+  pageId String
+  sourceId String
+  tokenEncrypted String @db.Text
+  tokenIv String
+  tokenTag String
+  enabled Boolean @default(true)
+  lastWebhookAt DateTime?
+  subscribedAt DateTime?
+  updatedAt DateTime @updatedAt
+  conversations SocialInboxConversation[]
+  @@unique([platform, externalId])
+  @@index([enabled])
+}
+
+model SocialInboxConversation {
+  id String @id @default(uuid())
+  channelId String
+  channel SocialInboxChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  kind String
+  externalId String
+  name String
+  phone String?
+  address String? @db.Text
+  status String @default("OPEN")
+  unread Boolean @default(true)
+  lastInboundAt DateTime?
+  lastActivity DateTime @default(now())
+  preview String @db.Text
+  messages SocialInboxMessage[]
+  @@unique([channelId, kind, externalId])
+  @@index([channelId, lastActivity])
+}
+
+model SocialInboxMessage {
+  id String @id @default(uuid())
+  conversationId String
+  conversation SocialInboxConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  externalId String?
+  dedupeKey String @unique
+  direction String
+  text String @db.Text
+  media Json?
+  actor String?
+  createdAt DateTime @default(now())
+  @@index([conversationId, createdAt])
+}

@@ -33,6 +33,7 @@ type Props = {
     sourceId?: string;
     courierId?: string;
     merchantId?: string;
+    assumption?: string;
   }>;
 };
 
@@ -187,6 +188,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
   const sourceId = String(params.sourceId || "").trim();
   const courierId = String(params.courierId || "").trim();
   const merchantId = String(params.merchantId || "").trim();
+  const assumptionMode = params.assumption === "1";
   const merchantFilterActive = Boolean(merchantId);
   const omsMerchantSelected = merchantId === "__OMS__";
   const start = bangladeshDateStartUtc(from);
@@ -316,6 +318,8 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
           sourceId: true,
           pathaoCourierId: true,
           pathaoConsignmentId: true,
+          orderStatus: true,
+          pathaoReturnTracks: { take: 1, select: { id: true } },
           totalAmount: true,
           advance: true,
           deliveryCharge: true,
@@ -397,6 +401,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
     missingReturnFee: boolean;
     settlementVerified: boolean;
     feeSource: "SETTLEMENT" | "UNRESOLVED";
+    assumed: boolean;
   };
 
   function cogsForItem(item: (typeof orders)[number]["items"][number]) {
@@ -453,7 +458,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
 
     let ownedCogs = 0;
     let ownedMissingCost = 0;
-    if (row.delivered) {
+    if (row.delivered && (!assumptionMode || row.settlementVerified || row.assumed)) {
       for (const item of ownedItems) {
         const result = cogsForItem(item);
         ownedCogs += result.amount;
@@ -477,6 +482,16 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
       missingCost: ownedMissingCost,
       missingReturnFee: row.missingReturnFee && share > 0,
     };
+  }
+
+  // Forecasting is report-only: never mutate lifecycle, settlement or inventory.
+  // OMS deliveryCharge is a proxy for the future courier fee, not a verified fee.
+  function canAssumeDelivery(order: (typeof orders)[number], latest: string, verified: boolean) {
+    if (!assumptionMode || verified || order.pathaoReturnTracks.length) return false;
+    if (["CANCELLED", "TRASH", "STOCK_OUT", "DOUBLE_ORDER", "RETURNED", "PARTIAL_RETURN"].includes(order.orderStatus)) return false;
+    const status = [latest, order.pathaoOrderStatusSlug, order.pathaoOrderStatus]
+      .join(" ").toLowerCase().replace(/[_-]+/g, " ");
+    return !/return|cancel|partial|pickup failed|lost|damage|exchange|reject|trash/.test(status);
   }
 
   const evaluated: Evaluated[] = [];
@@ -595,7 +610,47 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
       missingReturnFee: false,
       settlementVerified,
       feeSource: settlementVerified ? "SETTLEMENT" : "UNRESOLVED",
+      assumed: false,
     });
+  }
+
+  const assumedOrders = new Map<string, Evaluated>();
+  if (assumptionMode) {
+    for (let i = 0; i < evaluated.length; i++) {
+      const row = evaluated[i];
+      const order = row.order;
+      // Also include full-delivered but unpaid orders: they are pending in the
+      // existing financial performance report. Never include returns/partials.
+      if (row.returned || row.partial || !canAssumeDelivery(order, row.latest, row.settlementVerified)) continue;
+      const cod = Math.max(0, numberValue(order.pathaoAuthorizedCodAmount ?? order.totalAmount));
+      const advance = Math.max(0, numberValue(order.advance));
+      const charge = Math.max(0, numberValue(order.deliveryCharge));
+      let cogs = 0;
+      let missingCost = 0;
+      for (const item of order.items) {
+        const result = cogsForItem(item);
+        cogs += result.amount;
+        if (result.missing) missingCost++;
+      }
+      const projected: Evaluated = {
+        ...row,
+        assumed: true,
+        delivered: true,
+        codRevenue: cod,
+        advanceRevenue: advance,
+        revenue: cod + advance,
+        billed: numberValue(order.totalAmount) + advance,
+        deliveryIncome: charge,
+        cogs,
+        missingCost,
+        deliveryBaseCost: charge,
+        codFeeCost: 0,
+        deliveryCost: charge,
+        returnCost: 0,
+      };
+      evaluated[i] = projected;
+      assumedOrders.set(order.id, projected);
+    }
   }
 
   const selected = evaluated
@@ -611,6 +666,12 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
   const settlementVerifiedCount = selected.filter((row) => row.settlementVerified).length;
   const unresolvedSettlementCount = selected.filter((row) => row.feeSource === "UNRESOLVED").length;
   const partialCount = selected.filter((row) => row.partial).length;
+  const assumedSelected = selected.filter((row) => row.assumed);
+  const assumedRevenue = assumedSelected.reduce((sum, row) => sum + row.revenue, 0);
+  const assumedCourierCost = assumedSelected.reduce((sum, row) => sum + row.deliveryCost, 0);
+  const toggleParams = new URLSearchParams({ from, to, sourceId, courierId, merchantId });
+  if (!assumptionMode) toggleParams.set("assumption", "1");
+  const assumptionHref = "/dashboard/profit-margin?" + toggleParams.toString();
 
   // Payment reconciliation is OMS-order based. Return consignment IDs can differ
   // from outbound consignment IDs, and payment CSV vs physical return may arrive
@@ -1162,6 +1223,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
     deliveryCost: number;
     returnCost: number;
     realizedMerchandise: number;
+    assumed: boolean;
   };
 
   const performanceEvaluated: PerformanceOrder[] = performanceOrders.map(
@@ -1229,6 +1291,22 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
         order.pathaoPaymentStatus === "PAYMENT_DONE" &&
         Boolean(order.pathaoPaymentVerifiedAt);
 
+      const projected = assumedOrders.get(order.id);
+      if (projected) {
+        return {
+          order,
+          latest: projected.latest,
+          delivered: true,
+          returnedToMerchant: false,
+          cancelled: false,
+          pending: false,
+          deliveryCost: projected.deliveryCost,
+          returnCost: 0,
+          realizedMerchandise: Math.max(0, projected.revenue - projected.deliveryIncome),
+          assumed: true,
+        };
+      }
+
       const collectedAmount = paymentVerified
         ? numberValue(order.pathaoSettlementCollectedAmount)
         : 0;
@@ -1257,6 +1335,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
         returnCost:
           returnedToMerchant && paymentVerified ? totalSettlementFee : 0,
         realizedMerchandise,
+        assumed: false,
       };
     }
   );
@@ -1326,7 +1405,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
             : ownerId === merchantId;
         })
       : row.order.items;
-    const lineTotal = performanceItems.reduce(
+    const lineTotal = (assumptionMode ? row.order.items : performanceItems).reduce(
       (sum, item) => sum + numberValue(item.lineTotal),
       0
     );
@@ -1337,8 +1416,8 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
     const cancelledStatus = row.cancelled;
     const deliveredStatus =
       row.delivered &&
-      row.order.pathaoPaymentStatus === "PAYMENT_DONE" &&
-      Boolean(row.order.pathaoPaymentVerifiedAt);
+      (row.assumed || (row.order.pathaoPaymentStatus === "PAYMENT_DONE" &&
+      Boolean(row.order.pathaoPaymentVerifiedAt)));
 
     for (const item of row.order.items) {
       if (merchantFilterActive) {
@@ -1361,7 +1440,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
       const share =
         lineTotal > 0
           ? numberValue(item.lineTotal) / lineTotal
-          : 1 / Math.max(1, performanceItems.length);
+          : 1 / Math.max(1, assumptionMode ? row.order.items.length : performanceItems.length);
 
       const parent =
         parentProductMap.get(parentId) ||
@@ -1696,18 +1775,26 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
   return (
     <div className="space-y-6">
       <section className="rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
-        <div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold text-slate-950">Profit Margin</h1>
           <p className="mt-1 text-sm text-slate-500">
             Daily cohort profit/loss based on invoices submitted to Pathao in the selected period,
             using their latest verified Pathao outcome, Product Master buying cost, Meta ads,
             salary and daily operating costs.
           </p>
+          </div>
+          <a href={assumptionHref} role="switch" aria-label="Assumption mode" aria-checked={assumptionMode}
+            className={"inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold " + (assumptionMode ? "border-amber-400 bg-amber-100 text-amber-950" : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100")}>
+            <span className={"relative inline-flex h-5 w-9 items-center rounded-full " + (assumptionMode ? "bg-amber-600" : "bg-slate-400")}><span className={"absolute h-4 w-4 rounded-full bg-white shadow " + (assumptionMode ? "right-0.5" : "left-0.5")} /></span>
+            Assumption {assumptionMode ? "ON" : "OFF"}
+          </a>
         </div>
       </section>
 
       <section className="rounded-3xl border bg-white p-5 shadow-sm">
         <form className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+          {assumptionMode ? <input type="hidden" name="assumption" value="1" /> : null}
           <label className="space-y-2 text-sm">
             <span className="font-medium">From</span>
             <input name="from" type="date" defaultValue={from} className="w-full rounded-xl border px-3 py-2.5" />
@@ -1750,6 +1837,20 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
         </p>
       </section>
 
+      {assumptionMode ? (
+        <section className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-bold">ASSUMPTION MODE · Projected report, not verified profit</p>
+          <p className="mt-1">Eligible unpaid parcels are treated as fully delivered, including delivered parcels awaiting payment. Returns, cancellations, partial returns and partial deliveries are not projected. Verified CSV amounts remain unchanged.</p>
+          <p className="mt-1">Estimated COD uses OMS order total or authorized COD override plus customer advance. OMS customer delivery charge is used as an estimated courier fee; extra COD fees are not estimated. Actual courier fees may differ.</p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <MiniStat label="Assumed delivered parcels" value={String(assumedSelected.length)} />
+            <MiniStat label="Projected additional revenue" value={taka(assumedRevenue)} />
+            <MiniStat label="Estimated additional courier cost" value={taka(assumedCourierCost)} />
+          </div>
+          <p className="mt-2 text-xs">No order, payment or inventory records are changed. Turn Assumption OFF to restore the original report.</p>
+        </section>
+      ) : null}
+
       {unresolvedSettlementCount > 0 ? (
         <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1759,8 +1860,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
                 <p className="font-semibold">Need to upload Pathao payment file</p>
                 <p className="mt-1">
                   {unresolvedSettlementCount} parcel(s) in this report are not payment-verified.
-                  Webhook is used only for status tracking. Unverified parcels contribute no
-                  Pathao collected amount or courier fee to Profit Margin.
+                  Webhook is used only for status tracking. {assumptionMode ? "Eligible unverified parcels contribute estimates only in this projected view; payment remains unsettled." : "Unverified parcels contribute no Pathao collected amount or courier fee to Profit Margin."}
                 </p>
               </div>
             </div>
@@ -1891,24 +1991,24 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
       ) : null}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard title="Realized Revenue" value={taka(grossRevenue)} note={String(delivered.length) + " delivered order(s)"} tone="emerald" />
+        <SummaryCard title={assumptionMode ? "Projected Revenue" : "Realized Revenue"} value={taka(grossRevenue)} note={String(delivered.length) + (assumptionMode ? " delivered incl. " + assumedSelected.length + " assumed" : " delivered order(s)") } tone="emerald" />
         <SummaryCard title="Product COGS" value={taka(productCogs)} note="Buying cost of delivered items" tone="rose" />
         <SummaryCard title="Total Operating Cost" value={taka(courierCost + adsApplied + salaryApplied + dailyApplied + officeApplied)} note="Courier + Ads + prorated Salary + monthly-prorated Costing" tone="amber" />
-        <SummaryCard title="Net Profit / Loss" value={taka(netProfit)} note={"Net margin " + netMargin.toFixed(2) + "%"} tone={netProfit >= 0 ? "emerald" : "rose"} />
+        <SummaryCard title={assumptionMode ? "Projected Profit / Loss" : "Net Profit / Loss"} value={taka(netProfit)} note={"Net margin " + netMargin.toFixed(2) + "%"} tone={netProfit >= 0 ? "emerald" : "rose"} />
       </section>
 
       <section className="rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
         <div className="mb-5 flex items-center gap-2">
           <CircleDollarSign className="h-5 w-5 text-slate-700" />
           <div>
-            <h2 className="text-lg font-bold">100% Profit / Loss Calculation</h2>
+            <h2 className="text-lg font-bold">{assumptionMode ? "Projected Profit / Loss Calculation" : "100% Profit / Loss Calculation"}</h2>
             <p className="text-sm text-slate-500">Every deducted component used in the final number.</p>
           </div>
         </div>
         <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
-          <CalcLine label="Pathao COD collected / due" value={codRevenue} positive />
+          <CalcLine label={assumptionMode ? "Verified + projected COD" : "Pathao COD collected / due"} value={codRevenue} positive />
           <CalcLine label="Customer advance already received" value={advanceRevenue} positive />
-          <CalcLine label="Total realized revenue" value={grossRevenue} positive />
+          <CalcLine label={assumptionMode ? "Total projected revenue" : "Total realized revenue"} value={grossRevenue} positive />
           <CalcLine label="OMS full order value incl. advance (reference)" value={billedRevenue} muted />
           <CalcLine label="Merchandise revenue inside collected amount" value={merchandiseRevenue} muted />
           <CalcLine label="Customer delivery charge inside revenue" value={customerDeliveryIncome} muted />
@@ -1923,7 +2023,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
           <CalcLine label="Office Daily Costing applied" value={-officeApplied} />
           <div className="border-t pt-3 lg:col-span-2">
             <div className="flex items-center justify-between gap-4 text-lg font-bold">
-              <span>NET PROFIT / LOSS</span>
+              <span>{assumptionMode ? "PROJECTED PROFIT / LOSS" : "NET PROFIT / LOSS"}</span>
               <span className={netProfit >= 0 ? "text-emerald-700" : "text-rose-700"}>{taka(netProfit)}</span>
             </div>
           </div>
@@ -2010,7 +2110,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
             <h2 className="text-lg font-bold">Pathao Courier Cost</h2>
           </div>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <MiniStat label="Delivered Orders" value={String(delivered.length)} />
+            <MiniStat label={assumptionMode ? "Delivered incl. assumed" : "Delivered Orders"} value={String(delivered.length)} />
             <MiniStat label="Returned Orders" value={String(returned.length)} />
             <MiniStat label="Base Delivery Fees · All Finalized" value={taka(deliveryBaseCost)} />
             <MiniStat label="COD Fees" value={taka(codFeeCost)} />
@@ -2021,13 +2121,12 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
             />
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            Only PAYMENT DONE parcels use Pathao payment-sheet Collected Amount, Delivery Fee,
-            COD Fee and Total Fee. Webhook data is used only for parcel status tracking.
-            Unverified parcels contribute Tk 0.00 to Pathao payment accounting until a settlement CSV is verified.
+            {assumptionMode ? "Projected fees combine actual verified CSV fees and estimated OMS delivery charges for assumed deliveries. No additional COD fee is estimated." : "Only PAYMENT DONE parcels use Pathao payment-sheet Collected Amount, Delivery Fee, COD Fee and Total Fee. Webhook data is used only for parcel status tracking. Unverified parcels contribute Tk 0.00 to Pathao payment accounting until a settlement CSV is verified."}
           </p>
         </div>
       </section>
 
+      {assumptionMode ? <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm font-semibold text-amber-950">Parent Code Performance below includes assumed delivered parcels. All figures are projections.</p> : null}
       <ProductPerformanceReport rows={productRows} />
 
       <section className="grid gap-4 xl:grid-cols-2">
@@ -2060,7 +2159,7 @@ export default async function ProfitMarginPage({ searchParams }: Props) {
         Partial Delivery is excluded until OMS can identify accepted items. Product Purchase cash-book
         entries are not deducted again because delivered product COGS already uses Product Master buying cost.
         Salary and Salary Advance cash-book categories are also excluded to prevent double counting the Salary module.
-        Pathao payment-settlement CSV is the only source of truth for collected amount and courier fees. Webhooks are used only for parcel lifecycle/status tracking. Unverified parcels are excluded from settlement revenue and courier-fee accounting.
+        Pathao payment-settlement CSV is the only source of truth for collected amount and courier fees. Webhooks are used only for parcel lifecycle/status tracking. {assumptionMode ? "This scenario separately includes projected OMS amounts for eligible unpaid parcels; these are not settlement accounting." : "Unverified parcels are excluded from settlement revenue and courier-fee accounting."}
         General Daily Costing and Office Daily Costing are treated as monthly operating overhead:
         each month's eligible total is divided by that month's calendar days and prorated to the selected date range.
       </section>

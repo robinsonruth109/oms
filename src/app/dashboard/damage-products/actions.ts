@@ -46,7 +46,7 @@ export async function createProductDamageEntry(
       const owners = await resolvePhysicalRequirements(tx, product, enteredQuantity);
       const isBundle = product.inventoryKind === "BUNDLE";
       const breakdown: Array<{
-        ownerSku: string; ownerType: string;
+        ownerSku: string; ownerType: "PRODUCT" | "PRODUCT_PARENT";
         units: number; unitCost: number; before: number; after: number;
       }> = [];
 

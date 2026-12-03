@@ -107,7 +107,7 @@ function rawInfo(
 }
 
 
-async function searchHistoricalPathaoForConsignment(consignmentId: string) {
+async function searchHistoricalPathaoForConsignment(consignmentId: string): Promise<{checkedCourierCount:number;matches:PathaoReturnCourierMatch[];errors:{courierId:string;courierName:string;message:string}[];resolutionSource:string}> {
   const normalized = normalizeConsignmentId(consignmentId);
 
   // 1) Exact Pathao payment-settlement history. This is already verified
@@ -146,7 +146,7 @@ async function searchHistoricalPathaoForConsignment(consignmentId: string) {
         })
       : null;
 
-  if (settlement && settlementOrder?.invoiceId) {
+  if (settlement && settlementOrder?.invoiceId && settlement.upload.courierId && settlement.upload.courierName) {
     const info = {
       consignment_id: settlementOrder.pathaoConsignmentId || undefined,
       return_consignment_id: normalized,

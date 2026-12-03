@@ -50,7 +50,7 @@ export default async function BusinessProjectionPage() {
  const breakEven = ready && !provisional && !incompleteAds && matureReceived>0 ? Math.max(0,contribution/mature.verified*Math.min(1,mature.shipped/matureReceived)) : null;
  const campaigns = new Map<string,Campaign>();
  const seven = shift(today,-7);
- const trendMap = new Map(Array.from({length:30},(_,i)=>{const day=shift(recentFrom,i);return [day,{day,spend:0,purchases:0}] as const;}));
+ const trendMap = new Map<string,{day:string;spend:number;purchases:number}>(Array.from({length:30},(_,i)=>{const day=shift(recentFrom,i);return [day,{day,spend:0,purchases:0}] as const;}));
  accounts.forEach((a,i)=>{
   const live=status[i];
   const fresh=!!a.lastSyncAt && a.lastSyncAt.getTime()>=bangladeshDateStartUtc(shift(today,-2)).getTime() && !/FAIL|ERROR/i.test(a.lastSyncStatus||"");

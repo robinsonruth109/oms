@@ -59,6 +59,7 @@ export default async function PathaoReturnTrackPage({ searchParams }: PageProps)
           productSkuSnapshot: true,
           productNameSnapshot: true,
           returnedQty: true,
+          stockBreakdown: true,
         },
       },
     },

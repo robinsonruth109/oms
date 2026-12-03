@@ -103,7 +103,7 @@ export async function listMetaAdAccounts(accessToken: string) {
   const accounts: MetaAdAccountPayload[] = [];
   let next: string | undefined = first.toString();
   while (next) {
-    const payload = await readJson<GraphEnvelope<MetaAdAccountPayload>>(
+    const payload: GraphEnvelope<MetaAdAccountPayload> = await readJson<GraphEnvelope<MetaAdAccountPayload>>(
       await fetch(next, { cache: "no-store" })
     );
     accounts.push(...(payload.data || []));
@@ -134,7 +134,7 @@ export async function getCampaignInsights(input: {
   const rows: MetaCampaignInsight[] = [];
   let next: string | undefined = first.toString();
   while (next) {
-    const payload = await readJson<GraphEnvelope<MetaCampaignInsight>>(
+    const payload: GraphEnvelope<MetaCampaignInsight> = await readJson<GraphEnvelope<MetaCampaignInsight>>(
       await fetch(next, { cache: "no-store" })
     );
     rows.push(...(payload.data || []));

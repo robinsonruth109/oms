@@ -148,7 +148,7 @@ export async function createProductStockAdjustment(
       const requirements = await resolvePhysicalRequirements(tx, product, qty);
       const isBundle = product.inventoryKind === "BUNDLE";
       const breakdown: Array<{
-        ownerSku: string; ownerType: string; units: number;
+        ownerSku: string; ownerType: "PRODUCT" | "PRODUCT_PARENT"; units: number;
         unitCost: number; before: number; after: number;
       }> = [];
       let allOwnersVerified = true;

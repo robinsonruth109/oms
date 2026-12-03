@@ -375,7 +375,7 @@ export default function ReadyDateShiftClient({
       const result = await response.json();
 
       setCsvOrders(result.orders);
-      setCsvSelectedIds(result.orders.map((order) => order.id));
+      setCsvSelectedIds(result.orders.map((order: { id: string }) => order.id));
       setCsvMissing(result.missingInvoiceIds);
       setCsvIneligible(result.ineligible);
       setCsvMessage({

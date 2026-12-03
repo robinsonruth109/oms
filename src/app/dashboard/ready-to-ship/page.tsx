@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
@@ -66,7 +67,7 @@ export default async function ReadyToShipPage({
     })),
   ];
 
-  const whereBase: Record<string, unknown> = {
+  const whereBase: Prisma.OrderWhereInput = {
     orderStatus: "READY_TO_SHIP",
   };
 
@@ -87,7 +88,7 @@ export default async function ReadyToShipPage({
     "CONSIGNMENT_CREATED",
   ] as const;
 
-  const nonCsvWhere = {
+  const nonCsvWhere: Prisma.OrderWhereInput = {
     ...whereBase,
     csvDownloaded: false,
     pathaoConsignmentId: null,
@@ -96,7 +97,7 @@ export default async function ReadyToShipPage({
     },
   };
 
-  const submittedCsvWhere = {
+  const submittedCsvWhere: Prisma.OrderWhereInput = {
     ...whereBase,
     OR: [
       { csvDownloaded: true },
@@ -105,7 +106,7 @@ export default async function ReadyToShipPage({
     ],
   };
 
-  const ordersWhere =
+  const ordersWhere: Prisma.OrderWhereInput =
     activeTab === "non-invoiced"
       ? { ...whereBase, invoiceDownloaded: false }
       : activeTab === "invoiced"

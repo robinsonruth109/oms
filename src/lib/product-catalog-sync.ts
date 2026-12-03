@@ -18,6 +18,7 @@ async function websiteStock(product: {
   inventoryKind: "PHYSICAL" | "BUNDLE";
   parent: unknown;
 }) {
+  const { prisma } = await import("@/lib/prisma");
   if (product.inventoryKind === "BUNDLE") {
     return availableBundleSets(prisma, product);
   }

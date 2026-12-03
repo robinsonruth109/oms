@@ -64,7 +64,7 @@ type Props = {
   products: ProductOption[];
 };
 
-const initialState = { success: false, message: "" };
+const initialState: Awaited<ReturnType<typeof issueExchangeAction>> = { success: false, message: "" };
 
 function rowId() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
@@ -310,7 +311,7 @@ export async function POST(request: Request) {
           orderCreatedAt: item.orderCreatedAt,
           rawRow: {
             paymentSheet: item.row,
-            pathaoOrderInfo: item.pathaoInfo,
+            pathaoOrderInfo: JSON.parse(JSON.stringify(item.pathaoInfo ?? null)) as Prisma.InputJsonValue | null,
             selectedCourierId: courier.id,
             selectedCourierName: courier.name,
             resolutionError: item.apiError,

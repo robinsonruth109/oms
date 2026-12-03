@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   AlertTriangle,
   CircleDollarSign,
@@ -184,8 +184,8 @@ export default async function ProfitMarginPage(props: Props) {
   return buildProfitMargin(props, false);
 }
 async function buildProfitMargin(props: Props, snapshot: true): Promise<ProfitSnapshot>;
-async function buildProfitMargin(props: Props, snapshot: false): Promise<ReactNode>;
-async function buildProfitMargin({ searchParams }: Props, snapshot: boolean) {
+async function buildProfitMargin(props: Props, snapshot: false): Promise<ReactElement>;
+async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Promise<ProfitSnapshot | ReactElement> {
   const session = await getServerSession(authOptions);
   if (!session?.user || session.user.role !== "ADMIN") redirect("/dashboard");
 

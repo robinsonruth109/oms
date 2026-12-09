@@ -175,13 +175,13 @@ export default function ReadyToShipClient({
                     Courier ID Reset
                   </h2>
                   <p className="text-sm text-slate-500">
-                    Use only when Pathao shows <strong>Pickup Failed</strong>.
+                    Use only when Pathao shows <strong>Pickup Failed</strong> or <strong>Pickup On Hold</strong>.
                   </p>
                 </div>
               </div>
 
               <p className="mt-3 text-sm leading-6 text-slate-600">
-                Enter the OMS invoice ID. Reset removes the failed Pathao
+                Enter the OMS invoice ID. Reset removes the failed or on-hold Pathao
                 consignment link and sends the order back to
                 <strong> Non Invoiced</strong> + <strong>Non CSV</strong> so a
                 new invoice/courier submission can be created.
@@ -204,7 +204,7 @@ export default function ReadyToShipClient({
                 }
 
                 const confirmed = window.confirm(
-                  `Reset courier ID for invoice ${invoice}?\n\nThis is only for Pickup Failed parcels. The old Pathao consignment ID and current Pathao shipment state will be cleared. The order will return to Non Invoiced + Non CSV. Stock will NOT be restored.`
+                  `Reset courier ID for invoice ${invoice}?\n\nThis is only for Pickup Failed or Pickup On Hold parcels. For On Hold, confirm with Pathao that the old shipment will not be picked up before resetting. The old Pathao consignment ID and current Pathao shipment state will be cleared. The order will return to Non Invoiced + Non CSV. Stock will NOT be restored.`
                 );
 
                 if (!confirmed) event.preventDefault();

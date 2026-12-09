@@ -66,7 +66,7 @@ async function requireCourierResetSession() {
   return session;
 }
 
-function isPickupFailedStatus(
+function isCourierResetEligibleStatus(
   status: string | null | undefined,
   slug: string | null | undefined
 ) {
@@ -76,7 +76,7 @@ function isPickupFailedStatus(
     .replace(/\s+/g, " ")
     .trim();
 
-  return value.includes("pickup failed");
+  return value.includes("pickup failed") || value.includes("pickup on hold");
 }
 
 export async function resetCourierIdByInvoice(
@@ -128,11 +128,11 @@ export async function resetCourierIdByInvoice(
       };
     }
 
-    if (!isPickupFailedStatus(order.pathaoOrderStatus, order.pathaoOrderStatusSlug)) {
+    if (!isCourierResetEligibleStatus(order.pathaoOrderStatus, order.pathaoOrderStatusSlug)) {
       return {
         success: false,
         message:
-          `Courier ID reset is only allowed for Pickup Failed parcels. Current Pathao status: ${order.pathaoOrderStatus || order.pathaoOrderStatusSlug || order.pathaoSubmissionStatus}.`,
+          `Courier ID reset is only allowed for Pickup Failed or Pickup On Hold parcels. Current Pathao status: ${order.pathaoOrderStatus || order.pathaoOrderStatusSlug || order.pathaoSubmissionStatus}.`,
       };
     }
 
@@ -172,7 +172,7 @@ export async function resetCourierIdByInvoice(
         data: {
           orderId: order.id,
           eventType: "COURIER_ID_RESET",
-          title: "Courier consignment reset after pickup failed",
+          title: "Courier consignment reset after pickup failed or on hold",
           details: {
             invoiceId: order.invoiceId,
             previousConsignmentId,

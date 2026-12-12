@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
       liability: totals.liabilityBalance,
       fine: totals.fine,
       earned: totals.attendanceEarned,
-      absent: totals.attendanceDeduction,
+      absent: totals.attendanceDeduction + totals.unpaidLeaveDeduction,
       pending: totals.attendancePending,
       netPayable: totals.totalOutstanding,
     });
@@ -91,7 +91,7 @@ export async function GET(request: NextRequest) {
   const pageHeight = PageSizes.A4[0];
   const pageSize: [number, number] = [pageWidth, pageHeight];
   const margin = 24;
-  const headers = ["SL", "Agent Name", "Base + Inc", "Earned", "Absent", "Review", "Bonus", "Advance", "Loan Recovery", "Liability", "Fines", "Net Payable", "Signature"];
+  const headers = ["SL", "Agent Name", "Base + Inc", "Earned", "Unpaid Days", "Review", "Bonus", "Advance", "Loan Recovery", "Liability", "Fines", "Net Payable", "Signature"];
   const widths = [22, 96, 60, 60, 48, 48, 45, 50, 65, 52, 45, 66, 72];
   const headerHeight = 30;
   const rowHeight = 32;

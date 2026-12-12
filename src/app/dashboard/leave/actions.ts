@@ -61,21 +61,24 @@ export async function reviewLeaveAction(_state: LeaveActionState, form: FormData
   if (!actor || actor.user.role !== "ADMIN") return { success: false, message: "Unauthorized." };
   const { prisma, user } = actor;
   const id = field(form,"id"), decision = field(form,"decision"), note = field(form,"reviewNote");
-  if (!id || (decision !== "APPROVED" && decision !== "REJECTED") || note.length > 1000) return { success: false, message: "Invalid review." };
+  if (!id || !["APPROVE_PAID","APPROVE_UNPAID","REJECTED"].includes(decision) || note.length > 1000) return { success: false, message: "Invalid review." };
+  const approved = decision !== "REJECTED";
+  const paid = decision === "APPROVE_PAID";
+  if (decision === "APPROVE_UNPAID" && (!note || field(form,"confirmUnpaid") !== "on")) return {success:false,message:"Enter a reason and confirm the leave is not a statutory or contractual paid entitlement."};
   try {
     const result = await prisma.$transaction(async tx => {
       const leave = await tx.staffLeaveApplication.findUnique({where:{id}});
       if (!leave || leave.status !== "PENDING") return null;
-      if (decision === "APPROVED") {
+      if (approved) {
         const overlap = await tx.staffLeaveApplication.findFirst({where:{id:{not:id},userId:leave.userId,status:"APPROVED",startDate:{lte:leave.endDate},endDate:{gte:leave.startDate}},select:{id:true}});
         if (overlap) return null;
       }
-      const changed = await tx.staffLeaveApplication.updateMany({where:{id,status:"PENDING"},data:{status:decision,reviewNote:note||null,reviewedById:user.id,reviewedAt:new Date()}});
+      const changed = await tx.staffLeaveApplication.updateMany({where:{id,status:"PENDING"},data:{status:approved?"APPROVED":"REJECTED",paid:approved?paid:true,reviewNote:note||null,reviewedById:user.id,reviewedAt:new Date()}});
       return changed.count === 1 ? leave.userId : null;
     }, { isolationLevel: "Serializable" });
     if (!result) return { success: false, message: "Application already reviewed or overlaps approved leave." };
     refresh(result);
-    return { success: true, message: decision === "APPROVED" ? "Approved as paid leave. Salary will be recalculated automatically." : "Leave application rejected." };
+    return { success: true, message: approved ? (paid ? "Approved as paid leave. Salary is protected." : "Approved as non-paid leave. Unworked leave days will not accrue salary.") : "Leave application rejected." };
   } catch (error) {
     console.error("Leave review failed", error);
     return { success: false, message: "Unable to review. Please retry." };

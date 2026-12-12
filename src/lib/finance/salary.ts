@@ -59,8 +59,8 @@ export function money(value: unknown) {
 
 // Apply the new policy from December 2026; preserve earlier payroll calculations.
 export const ATTENDANCE_SALARY_START_MONTH = "2026-12";
-export type SalaryDay = { date: string; status: "PRESENT" | "LATE" | "PAID_LEAVE" | "ABSENT" | "REVIEW" | "TODAY_PENDING" | "FUTURE" | "NOT_EMPLOYED"; rate: number; earned: number; note: string };
-export type SalaryAttendance = { days: SalaryDay[]; daysInMonth: number; dailyRate: number; earned: number; absentDeduction: number; pendingAmount: number; pendingDays: number; presentDays: number; paidLeaveDays: number; absentDays: number };
+export type SalaryDay = { date: string; status: "PRESENT" | "LATE" | "PAID_LEAVE" | "UNPAID_LEAVE" | "ABSENT" | "REVIEW" | "TODAY_PENDING" | "FUTURE" | "NOT_EMPLOYED"; rate: number; earned: number; note: string; approvedLeave: boolean };
+export type SalaryAttendance = { days: SalaryDay[]; daysInMonth: number; dailyRate: number; earned: number; absentDeduction: number; pendingAmount: number; pendingDays: number; presentDays: number; paidLeaveDays: number; unpaidLeaveDays: number; unpaidLeaveDeduction: number; absentDays: number };
 export async function getSalaryAttendance(userId: string, month: string, base: unknown, increment: unknown): Promise<SalaryAttendance | undefined> {
   month = normalizeSalaryMonth(month);
   if (month < ATTENDANCE_SALARY_START_MONTH) return undefined;
@@ -76,34 +76,36 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
     prisma.salaryAttendanceReview.findMany({ where: { userId, dayDate: { gte: start, lt: end } } }),
     prisma.salaryProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
     prisma.staffEmploymentProfile.findUnique({ where: { userId }, select: { permanentJoinDate: true, terminationDate: true, employmentStatus: true } }),
-    prisma.staffLeaveApplication.findMany({ where: { userId, status: "APPROVED", startDate: { lt: end }, endDate: { gte: start } }, select: { startDate: true, endDate: true } }),
+    prisma.staffLeaveApplication.findMany({ where: { userId, status: "APPROVED", startDate: { lt: end }, endDate: { gte: start } }, select: { startDate: true, endDate: true, paid: true } }),
   ]);
   const joining = staff?.permanentJoinDate ? getBangladeshDateInputValue(staff.permanentJoinDate) : staff ? null : profile ? getBangladeshDateInputValue(profile.createdAt) : null;
   const termination = staff?.terminationDate ? getBangladeshDateInputValue(staff.terminationDate) : null;
   const present = new Map(attendance.map(row => [getBangladeshDateInputValue(row.attendanceDate), row]));
   const decisions = new Map(reviews.map(row => [getBangladeshDateInputValue(row.dayDate), row]));
-  const leaveRanges = approvedLeaves.map(leave => ({ start: getBangladeshDateInputValue(leave.startDate), end: getBangladeshDateInputValue(leave.endDate) }));
+  const leaveRanges = approvedLeaves.map(leave => ({ start: getBangladeshDateInputValue(leave.startDate), end: getBangladeshDateInputValue(leave.endDate), paid: leave.paid }));
   const cents = Math.round((money(base) + money(increment)) * 100);
   const days: SalaryDay[] = [];
-  let earnedCents=0, absentCents=0, pendingCents=0, pendingDays=0, presentDays=0, paidLeaveDays=0, absentDays=0;
+  let earnedCents=0, absentCents=0, pendingCents=0, pendingDays=0, presentDays=0, paidLeaveDays=0, unpaidLeaveDays=0, unpaidLeaveCents=0, absentDays=0;
   for (let day=1; day<=daysInMonth; day++) {
     const date = month + "-" + String(day).padStart(2,"0");
     const rateCents = Math.round(cents * day / daysInMonth) - Math.round(cents * (day-1) / daysInMonth);
     const record = present.get(date), decision = decisions.get(date);
-    const approvedLeave = leaveRanges.some(leave => date >= leave.start && date <= leave.end);
+    const approvedLeave = leaveRanges.find(leave => date >= leave.start && date <= leave.end);
     let status: SalaryDay["status"];
     if (!joining || date < joining || (termination && date > termination)) status="NOT_EMPLOYED";
     else if (date > today) status="FUTURE";
     else if (record?.attendAt && record.status !== "ABSENT") { status=record.status === "LATE" ? "LATE" : "PRESENT"; presentDays++; }
-    else if (approvedLeave || decision?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
+    else if (approvedLeave?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
+    else if (approvedLeave) { status="UNPAID_LEAVE"; unpaidLeaveDays++; unpaidLeaveCents+=rateCents; }
+    else if (decision?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
     else if (date === today) status="TODAY_PENDING";
     else if (decision && !decision.paid) { status="ABSENT"; absentDays++; absentCents+=rateCents; }
     else { status="REVIEW"; pendingDays++; pendingCents+=rateCents; }
     const credited = ["PRESENT","LATE","PAID_LEAVE"].includes(status) ? rateCents : 0;
     earnedCents+=credited;
-    days.push({date,status,rate:rateCents/100,earned:credited/100,note:approvedLeave ? "Approved paid leave" : decision?.note || ""});
+    days.push({date,status,rate:rateCents/100,earned:credited/100,approvedLeave:Boolean(approvedLeave),note:approvedLeave ? (approvedLeave.paid ? "Approved paid leave" : "Approved non-paid leave") : decision?.note || ""});
   }
-  return {days,daysInMonth,dailyRate:cents/100/daysInMonth,earned:earnedCents/100,absentDeduction:absentCents/100,pendingAmount:pendingCents/100,pendingDays,presentDays,paidLeaveDays,absentDays};
+  return {days,daysInMonth,dailyRate:cents/100/daysInMonth,earned:earnedCents/100,absentDeduction:absentCents/100,pendingAmount:pendingCents/100,pendingDays,presentDays,paidLeaveDays,unpaidLeaveDays,unpaidLeaveDeduction:unpaidLeaveCents/100,absentDays};
 }
 
 export type SalaryTotals = {
@@ -113,6 +115,7 @@ export type SalaryTotals = {
   salaryGross: number;
   attendanceEarned: number;
   attendanceDeduction: number;
+  unpaidLeaveDeduction: number;
   attendancePending: number;
   overpaid: number;
   fine: number;
@@ -191,6 +194,7 @@ export function calculateSalaryTotals(input: {
     salaryGross,
     attendanceEarned,
     attendanceDeduction: input.attendance?.absentDeduction ?? 0,
+    unpaidLeaveDeduction: input.attendance?.unpaidLeaveDeduction ?? 0,
     attendancePending: input.attendance?.pendingAmount ?? 0,
     overpaid: Math.max(0, salaryPaid + loanRecovery - salaryDue),
     fine,

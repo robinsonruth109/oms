@@ -2552,6 +2552,7 @@ model StaffLeaveApplication {
   endDate DateTime
   purpose String @db.Text
   status StaffLeaveStatus @default(PENDING)
+  paid Boolean @default(true)
   reviewNote String? @db.Text
   reviewedById String?
   reviewedBy User? @relation("StaffLeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)

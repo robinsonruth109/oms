@@ -68,6 +68,8 @@ model User {
   financeDailyCostsCreated FinanceDailyCost[] @relation("FinanceDailyCostCreatedBy")
   salaryProfile SalaryProfile? @relation("SalaryProfileUser")
   salaryMonths SalaryMonth[] @relation("SalaryMonthUser")
+  salaryAttendanceReviews SalaryAttendanceReview[] @relation("SalaryAttendanceEmployee")
+  salaryAttendanceReviewsCreated SalaryAttendanceReview[] @relation("SalaryAttendanceReviewer")
   salaryTransactions SalaryTransaction[] @relation("SalaryTransactionUser")
   salaryTransactionsCreated SalaryTransaction[] @relation("SalaryTransactionCreatedBy")
   merchantStockAllocationsCreated MerchantStockAllocation[] @relation("MerchantStockAllocationCreatedBy")
@@ -2512,4 +2514,19 @@ model SocialInboxMessage {
   actor String?
   createdAt DateTime @default(now())
   @@index([conversationId, createdAt])
+}
+
+model SalaryAttendanceReview {
+  id String @id @default(uuid())
+  userId String
+  user User @relation("SalaryAttendanceEmployee", fields: [userId], references: [id], onDelete: Cascade)
+  dayDate DateTime
+  paid Boolean
+  note String @db.Text
+  reviewedById String
+  reviewedBy User @relation("SalaryAttendanceReviewer", fields: [reviewedById], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId, dayDate])
+  @@index([reviewedById])
 }

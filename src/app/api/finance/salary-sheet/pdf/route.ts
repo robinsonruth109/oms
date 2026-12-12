@@ -5,7 +5,7 @@ import { PageSizes } from "pdf-lib";
 import { authOptions } from "@/lib/auth";
 import { getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { createFinancePdf, drawBusinessHeader, drawTableCell } from "@/lib/finance/pdf";
-import { calculateSalaryTotals, ensureSalaryMonth, normalizeSalaryMonth } from "@/lib/finance/salary";
+import { calculateSalaryTotals, ensureSalaryMonth, normalizeSalaryMonth, getSalaryAttendance } from "@/lib/finance/salary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +49,9 @@ export async function GET(request: NextRequest) {
     advance: number;
     liability: number;
     fine: number;
+    earned: number;
+    absent: number;
+    pending: number;
     netPayable: number;
   }>;
 
@@ -63,6 +66,7 @@ export async function GET(request: NextRequest) {
       baseSalary: refreshed.baseSalary,
       incrementAmount: refreshed.incrementAmount,
       transactions: refreshed.transactions,
+      attendance: await getSalaryAttendance(profile.userId, month, refreshed.baseSalary, refreshed.incrementAmount),
     });
     rows.push({
       name: profile.user.name,
@@ -73,6 +77,9 @@ export async function GET(request: NextRequest) {
       advance: totals.advance,
       liability: totals.liabilityBalance,
       fine: totals.fine,
+      earned: totals.attendanceEarned,
+      absent: totals.attendanceDeduction,
+      pending: totals.attendancePending,
       netPayable: totals.totalOutstanding,
     });
   }
@@ -82,19 +89,19 @@ export async function GET(request: NextRequest) {
   const pageHeight = PageSizes.A4[0];
   const pageSize: [number, number] = [pageWidth, pageHeight];
   const margin = 24;
-  const headers = ["SL", "Agent Name", "Base Salary", "Increment", "Bonus", "Advance", "Liabilities", "Fines", "Net Payable", "Signature"];
-  const widths = [28, 142, 76, 70, 62, 68, 74, 58, 78, 137];
+  const headers = ["SL", "Agent Name", "Base + Inc", "Earned", "Absent", "Review", "Bonus", "Advance", "Liability", "Fines", "Net Payable", "Signature"];
+  const widths = [24, 104, 66, 65, 60, 60, 52, 55, 58, 50, 72, 85];
   const headerHeight = 30;
   const rowHeight = 32;
   const bottomReserve = 44;
 
   let page = pdfDoc.addPage(pageSize);
-  let y = drawBusinessHeader({ page, font, title: "Monthly Salary Sheet", subtitle: monthLabel(month), pageWidth, topY: pageHeight - 24 });
+  let y = drawBusinessHeader({ page, font, title: "Monthly Salary Sheet - Accrued", subtitle: monthLabel(month), pageWidth, topY: pageHeight - 24 });
 
   const drawHeaders = () => {
     let x = margin;
     headers.forEach((header, index) => {
-      drawTableCell({ page, font, text: header, x, yTop: y, width: widths[index], height: headerHeight, size: 8, header: true, align: index === 0 ? "center" : index >= 2 && index <= 8 ? "right" : "left" });
+      drawTableCell({ page, font, text: header, x, yTop: y, width: widths[index], height: headerHeight, size: 8, header: true, align: index === 0 ? "center" : index >= 2 && index <= 10 ? "right" : "left" });
       x += widths[index];
     });
     y -= headerHeight;
@@ -111,8 +118,10 @@ export async function GET(request: NextRequest) {
     const values = [
       String(index + 1),
       `${row.name}\n@${row.username}`,
-      money(row.base),
-      money(row.increment),
+      money(row.base + row.increment),
+      money(row.earned),
+      money(row.absent),
+      money(row.pending),
       money(row.bonus),
       money(row.advance),
       money(row.liability),
@@ -123,7 +132,7 @@ export async function GET(request: NextRequest) {
 
     let x = margin;
     values.forEach((value, colIndex) => {
-      drawTableCell({ page, font, text: value.replace("\n", " "), x, yTop: y, width: widths[colIndex], height: rowHeight, size: 7.8, align: colIndex === 0 ? "center" : colIndex >= 2 && colIndex <= 8 ? "right" : "left" });
+      drawTableCell({ page, font, text: value.replace("\n", " "), x, yTop: y, width: widths[colIndex], height: rowHeight, size: 7.8, align: colIndex === 0 ? "center" : colIndex >= 2 && colIndex <= 10 ? "right" : "left" });
       x += widths[colIndex];
     });
     y -= rowHeight;

@@ -8,10 +8,11 @@ import { formatBangladeshDate, getBangladeshDateInputValue } from "@/lib/banglad
 import {
   calculateSalaryTotals,
   getSalaryMonthWithFallback,
+  getSalaryAttendance,
   normalizeSalaryMonth,
   SALARY_TRANSACTION_LABELS,
 } from "@/lib/finance/salary";
-import { addSalaryTransactionAction, deleteSalaryTransactionAction } from "../../actions";
+import { addSalaryTransactionAction, deleteSalaryTransactionAction, reviewSalaryAttendanceAction } from "../../actions";
 import ConfirmSubmitButton from "../../confirm-submit-button";
 import PayAgentForm from "./pay-agent-form";
 
@@ -51,8 +52,9 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
   try { month = normalizeSalaryMonth(paramValues.month || defaultMonth); } catch { month = defaultMonth; }
 
   const salaryMonth = await getSalaryMonthWithFallback(userId, month);
+  const attendance = salaryMonth ? await getSalaryAttendance(userId, month, salaryMonth.baseSalary, salaryMonth.incrementAmount) : undefined;
   const totals = salaryMonth
-    ? calculateSalaryTotals({ baseSalary: salaryMonth.baseSalary, incrementAmount: salaryMonth.incrementAmount, transactions: salaryMonth.transactions })
+    ? calculateSalaryTotals({ baseSalary: salaryMonth.baseSalary, incrementAmount: salaryMonth.incrementAmount, transactions: salaryMonth.transactions, attendance })
     : calculateSalaryTotals({ baseSalary: 0, incrementAmount: 0, transactions: [] });
 
   const today = getBangladeshDateInputValue();
@@ -83,6 +85,16 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
         {[['Salary Due', totals.salaryDue], ['Advance', totals.advance], ['Fine', totals.fine], ['Liability Added', totals.liability], ['Liability Paid', totals.liabilityPaid], ['Liability Balance', totals.liabilityBalance]].map(([label, value]) => <div key={String(label)} className="rounded-2xl border bg-white p-4"><p className="text-xs text-slate-500">{String(label)}</p><p className="mt-1 font-bold text-slate-900">{taka(value)}</p></div>)}
       </section>
 
+      {attendance ? <section className="rounded-3xl border bg-white p-5 shadow-sm">
+        <h2 className="font-bold text-slate-900">Daily Attendance &amp; Salary</h2>
+        <p className="mt-1 text-sm text-slate-500">Monthly base + increment / {attendance.daysInMonth} calendar days. Future days do not accrue. Late attendance counts as present. Review missing attendance for paid leave or confirmed absence.</p>
+        <div className="my-4 grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {[[ "Daily Rate", taka(attendance.dailyRate)],["Earned", taka(attendance.earned)],["Present / Late", attendance.presentDays],["Paid Leave / Holiday", attendance.paidLeaveDays],["Confirmed Absent", attendance.absentDays],["Absence Deduction", taka(attendance.absentDeduction)],["Awaiting Review", attendance.pendingDays],["Pending Amount", taka(attendance.pendingAmount)],["Overpayment (review only)", taka(totals.overpaid)]].map(([label,value])=><div key={String(label)} className="rounded-xl border p-3"><p className="text-xs text-slate-500">{label}</p><p className="font-bold">{value}</p></div>)}
+        </div>
+        {attendance.pendingDays > 0 ? <p className="mb-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Review all missing past days before recording full remaining pay. Mark authorized paid leave, weekly holidays or verified missed punches as paid.</p> : null}
+        <div className="overflow-x-auto"><table className="min-w-full text-sm"><thead><tr className="bg-slate-50 text-left"><th className="p-3">Date</th><th className="p-3">Status</th><th className="p-3">Daily Rate</th><th className="p-3">Earned</th>{canManage ? <th className="p-3">Review</th> : null}</tr></thead><tbody>
+        {attendance.days.map(day=><tr key={day.date} className="border-t"><td className="p-3 whitespace-nowrap">{day.date}</td><td className="p-3">{day.status.replaceAll("_"," ")}{day.note ? <p className="text-xs text-slate-500">{day.note}</p> : null}</td><td className="p-3">{taka(day.rate)}</td><td className="p-3 font-semibold">{taka(day.earned)}</td>{canManage ? <td className="p-3">{["REVIEW","ABSENT","PAID_LEAVE","TODAY_PENDING"].includes(day.status) ? <form action={reviewSalaryAttendanceAction} className="flex flex-wrap gap-2 min-w-[240px]"><input type="hidden" name="userId" value={userId}/><input type="hidden" name="date" value={day.date}/><input name="note" required maxLength={250} defaultValue={day.note} placeholder="Reason / leave type" className="rounded-lg border p-2 text-xs"/><button name="decision" value="PAID" className="rounded-lg border px-2 text-xs text-emerald-700">Mark Paid</button>{day.date < today ? <button name="decision" value="ABSENT" className="rounded-lg border px-2 text-xs text-rose-700">Confirm Absent</button>:null}</form>:null}</td>:null}</tr>)}
+        </tbody></table></div></section> : null}
       {canManage && profile?.enabled ? (
         <section className="grid gap-5 xl:grid-cols-2">
           <div className="rounded-3xl border bg-white p-5 shadow-sm">
@@ -102,7 +114,7 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
             <PayAgentForm userId={userId} selectedMonth={month} today={today} />
             <form action={addSalaryTransactionAction} className="mt-3">
               <input type="hidden" name="userId" value={userId} /><input type="hidden" name="month" value={month} /><input type="hidden" name="type" value="FULL_SALARY" /><input type="hidden" name="amount" value="0" /><input type="hidden" name="transactionDate" value={today} /><input type="hidden" name="note" value="Full remaining monthly salary paid" />
-              <button disabled={totals.salaryBalance <= 0} className="min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">Pay Full Remaining Salary ({taka(totals.salaryBalance)})</button>
+              <button disabled={totals.salaryBalance <= 0 || Boolean(attendance?.pendingDays)} className="min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{attendance ? "Pay Accrued Remaining Salary" : "Pay Full Remaining Salary"} ({taka(totals.salaryBalance)})</button>
             </form>
           </div>
         </section>

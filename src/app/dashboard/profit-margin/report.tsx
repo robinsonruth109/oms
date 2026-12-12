@@ -17,7 +17,7 @@ import {
   bangladeshDateStartUtc,
   getBangladeshDateInputValue,
 } from "@/lib/bangladesh-time";
-import { calculateSalaryTotals } from "@/lib/finance/salary";
+import { calculateSalaryTotals, getSalaryAttendance } from "@/lib/finance/salary";
 import ProductPerformanceReport, {
   type ParentProductPerformanceRow,
   type ProductPerformanceChildRow,
@@ -819,6 +819,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       if (!snapshot && month < profileCreatedMonth) continue;
       if (!snapshot && !profile.enabled) continue;
 
+      const attendance = await getSalaryAttendance(profile.userId, month, snapshot?.baseSalary ?? profile.baseSalary, snapshot?.incrementAmount ?? profile.incrementAmount);
       const totals = snapshot
         ? calculateSalaryTotals({
             baseSalary: snapshot.baseSalary,
@@ -831,7 +832,12 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
             transactions: [],
           });
 
-      monthly += (totals.salaryDue + totals.liability) * share.share;
+      if (attendance) {
+        const earnedInRange = attendance.days.filter(day => day.date >= from && day.date <= to).reduce((sum, day) => sum + day.earned, 0);
+        monthly += Math.max(0, earnedInRange + (totals.bonus - totals.fine) * share.share) + totals.liability * share.share;
+      } else {
+        monthly += (totals.salaryDue + totals.liability) * share.share;
+      }
     }
 
     salaryMonths.push({ month, amount: monthly, used: share.used, days: share.days });

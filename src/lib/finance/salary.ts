@@ -35,11 +35,61 @@ export function money(value: unknown) {
   return Number.isFinite(numberValue) ? numberValue : 0;
 }
 
+// Apply the new policy from December 2026; preserve earlier payroll calculations.
+export const ATTENDANCE_SALARY_START_MONTH = "2026-12";
+export type SalaryDay = { date: string; status: "PRESENT" | "LATE" | "PAID_LEAVE" | "ABSENT" | "REVIEW" | "TODAY_PENDING" | "FUTURE" | "NOT_EMPLOYED"; rate: number; earned: number; note: string };
+export type SalaryAttendance = { days: SalaryDay[]; daysInMonth: number; dailyRate: number; earned: number; absentDeduction: number; pendingAmount: number; pendingDays: number; presentDays: number; paidLeaveDays: number; absentDays: number };
+export async function getSalaryAttendance(userId: string, month: string, base: unknown, increment: unknown): Promise<SalaryAttendance | undefined> {
+  month = normalizeSalaryMonth(month);
+  if (month < ATTENDANCE_SALARY_START_MONTH) return undefined;
+  const prisma = await getPrisma();
+  const [year, m] = month.split("-").map(Number);
+  const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const nextMonth = new Date(Date.UTC(year, m, 1)).toISOString().slice(0, 10);
+  const start = salaryMonthDate(month);
+  const end = bangladeshBusinessDateToUtc(nextMonth);
+  const today = getBangladeshDateInputValue();
+  const [attendance, reviews, profile, staff] = await Promise.all([
+    prisma.attendance.findMany({ where: { userId, attendanceDate: { gte: start, lt: end } }, select: { attendanceDate: true, attendAt: true, status: true } }),
+    prisma.salaryAttendanceReview.findMany({ where: { userId, dayDate: { gte: start, lt: end } } }),
+    prisma.salaryProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
+    prisma.staffEmploymentProfile.findUnique({ where: { userId }, select: { permanentJoinDate: true, terminationDate: true, employmentStatus: true } }),
+  ]);
+  const joining = staff?.permanentJoinDate ? getBangladeshDateInputValue(staff.permanentJoinDate) : staff ? null : profile ? getBangladeshDateInputValue(profile.createdAt) : null;
+  const termination = staff?.terminationDate ? getBangladeshDateInputValue(staff.terminationDate) : null;
+  const present = new Map(attendance.map(row => [getBangladeshDateInputValue(row.attendanceDate), row]));
+  const decisions = new Map(reviews.map(row => [getBangladeshDateInputValue(row.dayDate), row]));
+  const cents = Math.round((money(base) + money(increment)) * 100);
+  const days: SalaryDay[] = [];
+  let earnedCents=0, absentCents=0, pendingCents=0, pendingDays=0, presentDays=0, paidLeaveDays=0, absentDays=0;
+  for (let day=1; day<=daysInMonth; day++) {
+    const date = month + "-" + String(day).padStart(2,"0");
+    const rateCents = Math.round(cents * day / daysInMonth) - Math.round(cents * (day-1) / daysInMonth);
+    const record = present.get(date), decision = decisions.get(date);
+    let status: SalaryDay["status"];
+    if (!joining || date < joining || (termination && date > termination)) status="NOT_EMPLOYED";
+    else if (date > today) status="FUTURE";
+    else if (record?.attendAt && record.status !== "ABSENT") { status=record.status === "LATE" ? "LATE" : "PRESENT"; presentDays++; }
+    else if (decision?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
+    else if (date === today) status="TODAY_PENDING";
+    else if (decision && !decision.paid) { status="ABSENT"; absentDays++; absentCents+=rateCents; }
+    else { status="REVIEW"; pendingDays++; pendingCents+=rateCents; }
+    const credited = ["PRESENT","LATE","PAID_LEAVE"].includes(status) ? rateCents : 0;
+    earnedCents+=credited;
+    days.push({date,status,rate:rateCents/100,earned:credited/100,note:decision?.note || ""});
+  }
+  return {days,daysInMonth,dailyRate:cents/100/daysInMonth,earned:earnedCents/100,absentDeduction:absentCents/100,pendingAmount:pendingCents/100,pendingDays,presentDays,paidLeaveDays,absentDays};
+}
+
 export type SalaryTotals = {
   baseSalary: number;
   increment: number;
   bonus: number;
   salaryGross: number;
+  attendanceEarned: number;
+  attendanceDeduction: number;
+  attendancePending: number;
+  overpaid: number;
   fine: number;
   salaryDue: number;
   advance: number;
@@ -57,6 +107,7 @@ export function calculateSalaryTotals(input: {
   baseSalary: unknown;
   incrementAmount: unknown;
   transactions: Array<{ type: SalaryTransactionType; amount: unknown }>;
+  attendance?: SalaryAttendance;
 }): SalaryTotals {
   const baseSalary = money(input.baseSalary);
   const increment = money(input.incrementAmount);
@@ -96,7 +147,8 @@ export function calculateSalaryTotals(input: {
     }
   }
 
-  const salaryGross = baseSalary + increment + bonus;
+  const attendanceEarned = input.attendance?.earned ?? baseSalary + increment;
+  const salaryGross = attendanceEarned + bonus;
   const salaryDue = Math.max(0, salaryGross - fine);
   const salaryPaid = advance + partialPaid + fullPaid;
   const salaryBalance = Math.max(0, salaryDue - salaryPaid);
@@ -107,6 +159,10 @@ export function calculateSalaryTotals(input: {
     increment,
     bonus,
     salaryGross,
+    attendanceEarned,
+    attendanceDeduction: input.attendance?.absentDeduction ?? 0,
+    attendancePending: input.attendance?.pendingAmount ?? 0,
+    overpaid: Math.max(0, salaryPaid - salaryDue),
     fine,
     salaryDue,
     advance,
@@ -146,6 +202,7 @@ export async function findOldestUnpaidSalaryMonth(
       baseSalary: salaryMonth.baseSalary,
       incrementAmount: salaryMonth.incrementAmount,
       transactions: salaryMonth.transactions,
+      attendance: await getSalaryAttendance(userId, candidateMonth, salaryMonth.baseSalary, salaryMonth.incrementAmount),
     });
 
     if (totals.salaryBalance > 0.009) {

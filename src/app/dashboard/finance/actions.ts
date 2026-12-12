@@ -12,6 +12,8 @@ import {
 } from "@/lib/bangladesh-time";
 import {
   calculateSalaryTotals,
+  getSalaryAttendance,
+  ATTENDANCE_SALARY_START_MONTH,
   ensureSalaryMonth,
   money,
   normalizeSalaryMonth,
@@ -266,7 +268,10 @@ export async function addSalaryTransactionAction(formData: FormData) {
     salaryMonth = await ensureSalaryMonth(userId, effectiveMonth);
   }
 
+  const attendance = await getSalaryAttendance(userId, effectiveMonth, salaryMonth.baseSalary, salaryMonth.incrementAmount);
+  if (rawType === "FULL_SALARY" && attendance?.pendingDays) throw new Error("Review missing attendance before paying full remaining salary.");
   const totals = calculateSalaryTotals({
+    attendance: rawType === "ADVANCE_SALARY" ? undefined : attendance,
     baseSalary: salaryMonth.baseSalary,
     incrementAmount: salaryMonth.incrementAmount,
     transactions: salaryMonth.transactions,
@@ -395,6 +400,27 @@ export async function deleteSalaryTransactionAction(formData: FormData) {
 
   await prisma.salaryTransaction.delete({ where: { id } });
   revalidatePath("/dashboard/finance/daily-costing");
+  revalidatePath("/dashboard/finance/salary");
+  revalidatePath(`/dashboard/finance/salary/${userId}`);
+  revalidatePath("/dashboard/finance/my-salary");
+}
+
+export async function reviewSalaryAttendanceAction(formData: FormData) {
+  const session = await requireAdmin();
+  const prisma = await getPrisma();
+  const userId = requiredString(formData.get("userId"), "Employee");
+  const date = requiredString(formData.get("date"), "Date");
+  const decision = requiredString(formData.get("decision"), "Decision");
+  const note = requiredString(formData.get("note"), "Reason").slice(0,250);
+  const today = getBangladeshDateInputValue();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || getBangladeshDateInputValue(bangladeshBusinessDateToUtc(date)) !== date || date.slice(0,7) < ATTENDANCE_SALARY_START_MONTH || date > today || !["PAID","ABSENT"].includes(decision) || (decision === "ABSENT" && date === today)) throw new Error("Invalid attendance review.");
+  const profile = await prisma.salaryProfile.findUnique({where:{userId}});
+  if (!profile) throw new Error("Salary profile not found.");
+  const attendance = await getSalaryAttendance(userId,date.slice(0,7),profile.baseSalary,profile.incrementAmount);
+  const day = attendance?.days.find(d=>d.date===date);
+  if (!day || !["REVIEW","ABSENT","PAID_LEAVE","TODAY_PENDING"].includes(day.status)) throw new Error("This day cannot be reviewed.");
+  const dayDate=bangladeshBusinessDateToUtc(date);
+  await prisma.salaryAttendanceReview.upsert({where:{userId_dayDate:{userId,dayDate}},create:{userId,dayDate,paid:decision==="PAID",note,reviewedById:session.user.id},update:{paid:decision==="PAID",note,reviewedById:session.user.id}});
   revalidatePath("/dashboard/finance/salary");
   revalidatePath(`/dashboard/finance/salary/${userId}`);
   revalidatePath("/dashboard/finance/my-salary");

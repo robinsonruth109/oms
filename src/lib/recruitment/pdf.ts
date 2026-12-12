@@ -157,10 +157,10 @@ async function fontDataUri() {
 
 function watermarkHtml(branding: DocumentBrandingConfig) {
   if (!branding.watermarkEnabled) return "";
-  const logo = branding.logoData && branding.watermarkType !== "TEXT" ? '<img src="' + escapeHtml(branding.logoData) + '" alt="" />' : "";
+  const logo = branding.logoData && branding.watermarkType !== "TEXT" ? '<span class="watermark-logo"></span>' : "";
   const label = branding.watermarkType !== "LOGO" || !logo ? '<span>Trendy Deals BD</span>' : "";
   const tile = logo + label;
-  return '<div class="page-watermark" aria-hidden="true">' + Array.from({length:48},(_,i)=>'<div class="watermark-cell">' + (logo && label && i%2===0 ? logo : logo && label ? label : tile) + '</div>').join("") + '</div>';
+  return '<div class="page-watermark" aria-hidden="true"' + (logo ? ' style="--watermark-logo:url(\'' + escapeHtml(branding.logoData) + '\')"' : "") + '>' + Array.from({length:48},(_,i)=>'<div class="watermark-cell">' + (logo && label && i%2===0 ? logo : logo && label ? label : tile) + '</div>').join("") + '</div>';
 }
 async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[]) {
   const [fontUri, branding] = await Promise.all([fontDataUri(), getDocumentBranding()]);
@@ -214,7 +214,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
 
     .page-watermark { position: fixed; inset: 0; z-index: 0; pointer-events: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(12, 1fr); opacity: .045; overflow: hidden; }
     .watermark-cell { display:flex; align-items:center; justify-content:center; transform:rotate(-26deg); gap:2mm; color:#24384d; font: 700 10px Arial,sans-serif; white-space:nowrap; }
-    .watermark-cell img { width: 24mm; height: 10mm; object-fit: contain; }
+    .watermark-logo { display:block; width:24mm; height:10mm; background-image:var(--watermark-logo); background-position:center; background-repeat:no-repeat; background-size:contain; }
     .brand-logo { display:block; max-width: 68mm; max-height: 24mm; width:auto; height:auto; object-fit:contain; object-position:left center; margin-bottom:3mm; }
     .signatures { background:white; }
 

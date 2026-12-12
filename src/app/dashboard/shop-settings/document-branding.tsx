@@ -39,7 +39,7 @@ export default function DocumentBrandingSettings(){
     }catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setSaving(false);}
   }
   return <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-    <div className="border-b border-slate-200 p-5 sm:p-6"><h2 className="text-lg font-bold text-slate-950">Document Branding</h2><p className="mt-1 text-sm text-slate-600">Company logo and repeating watermark for all HR documents.</p></div>
+    <div className="border-b border-slate-200 p-5 sm:p-6"><h2 className="text-lg font-bold text-slate-950">Document Branding</h2><p className="mt-1 text-sm text-slate-600">Company logo and repeating watermark for all HR documents. Logos are stored in the Railway object storage bucket.</p></div>
     {loading?<p className="p-5 text-sm text-slate-500">Loading branding...</p>:<form onSubmit={save} className="grid gap-6 p-5 lg:grid-cols-2 sm:p-6">
       <fieldset disabled={saving||!ready} className="min-w-0 space-y-4 disabled:opacity-60">
         <label className="block text-sm font-semibold text-slate-800">Company Logo<input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>selectLogo(e.target.files?.[0]||null)} className="mt-2 block w-full rounded-xl border p-3 text-sm"/></label>

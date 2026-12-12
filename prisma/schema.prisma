@@ -2567,7 +2567,8 @@ model StaffLeaveApplication {
 
 model DocumentBranding {
   id String @id @default("default")
-  logoData String? @db.LongText
+  logoData String? @db.LongText // legacy uploads only; cleared after migration to bucket
+  logoObjectKey String? @db.VarChar(255)
   useLogo Boolean @default(true)
   watermarkEnabled Boolean @default(true)
   watermarkType String @default("MIXED") @db.VarChar(10)

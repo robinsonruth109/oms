@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getDocumentBranding } from "@/lib/recruitment/branding";
+import { getDocumentBranding, isBrandingObjectKey } from "@/lib/recruitment/branding";
+import { randomUUID } from "node:crypto";
+import { uploadProductMediaObject, deleteProductMediaObject, productMediaStorageConfigured } from "@/lib/product-media-storage";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 
 export const runtime="nodejs";
@@ -38,7 +40,7 @@ async function normalizeLogo(file:File){
   canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
   const normalized=canvas.toBuffer("image/png");
   if(normalized.length>MAX_FILE)throw new Error("Processed logo is too large.");
-  return "data:image/png;base64,"+normalized.toString("base64");
+  return normalized;
 }
 export async function POST(request:NextRequest){
   try{
@@ -52,14 +54,33 @@ export async function POST(request:NextRequest){
     const logo=form.get("logo");
     const remove=form.get("removeLogo")==="true";
     if(remove && logo instanceof File && logo.size)return fail("Choose either replace or remove.",400);
-    let logoData:string|null|undefined;
-    if(remove)logoData=null;
-    else if(logo instanceof File && logo.size){
-      try{logoData=await normalizeLogo(logo);}catch(error){return fail(error instanceof Error?error.message:"Invalid image.",400);}
-    }
     const {prisma}=await import("@/lib/prisma");
+    const previous=await prisma.documentBranding.findUnique({where:{id:"default"}});
+    let nextBytes:Buffer|undefined;
+    if(!remove && logo instanceof File && logo.size){
+      try{nextBytes=await normalizeLogo(logo);}catch(error){return fail(error instanceof Error?error.message:"Invalid image.",400);}
+    }else if(!remove && !previous?.logoObjectKey && previous?.logoData && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(previous.logoData)){
+      const legacy=Buffer.from(previous.logoData.slice("data:image/png;base64,".length),"base64");
+      if(legacy.length>=24&&legacy.length<=MAX_FILE&&legacy.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))nextBytes=legacy;
+    }
+    let logoObjectKey:string|null|undefined;
+    if(remove)logoObjectKey=null;
+    else if(nextBytes){
+      if(!productMediaStorageConfigured())return fail("Railway object storage is not configured.",503);
+      logoObjectKey="hr-branding/logos/"+randomUUID()+".png";
+      try{
+        await uploadProductMediaObject({objectKey:logoObjectKey,body:new Uint8Array(nextBytes),contentType:"image/png",contentLength:nextBytes.length});
+      }catch{
+        return fail("Logo upload to Railway bucket failed. Existing branding has been preserved.",502);
+      }
+    }
     const settings={useLogo:useLogo==="true",watermarkEnabled:watermarkEnabled==="true",watermarkType:String(watermarkType)};
-    await prisma.documentBranding.upsert({where:{id:"default"},create:{id:"default",...settings,logoData:logoData??null},update:{...settings,...(logoData!==undefined?{logoData}:{})}});
+    const logoUpdate=logoObjectKey!==undefined?{logoObjectKey,logoData:null}:{};
+    // Save the pointer only after the new object has been successfully uploaded.
+    await prisma.documentBranding.upsert({where:{id:"default"},create:{id:"default",...settings,...logoUpdate},update:{...settings,...logoUpdate}});
+    if(logoObjectKey!==undefined && previous?.logoObjectKey && previous.logoObjectKey!==logoObjectKey && isBrandingObjectKey(previous.logoObjectKey)){
+      await deleteProductMediaObject(previous.logoObjectKey).catch(()=>console.warn("Previous branding object cleanup failed."));
+    }
     return NextResponse.json({success:true,branding:await getDocumentBranding(),message:"Document branding saved."},{headers:{"Cache-Control":"no-store"}});
   }catch(error){console.error("Document branding update failed",error);return fail("Unable to save document branding.",500);}
 }

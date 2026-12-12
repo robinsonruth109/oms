@@ -108,7 +108,7 @@ function signatures(profile: EmploymentPdfProfile, includeWitness = false, image
       <div class="signature-line"></div>
       <div class="signature-label">${escapeHtml(slot.label)}</div>
       <div class="signature-detail">নাম: ${escapeHtml(image?.name || slot.name || "........................")}</div>
-      <div class="signature-detail">তারিখ: ........................</div>
+      <div class="signature-detail">তারিখ: ${escapeHtml(image?.signatureDate ? image.signatureDate.split("-").reverse().join("/") : "........................")}</div>
     </div>`;
   }).join("")}</div>`;
 }

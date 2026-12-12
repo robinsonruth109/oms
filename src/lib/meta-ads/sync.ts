@@ -45,9 +45,8 @@ function tokenFromConnection(connection: {
   accessTokenTag: string;
   tokenExpiresAt: Date | null;
 }) {
-  if (connection.tokenExpiresAt && connection.tokenExpiresAt.getTime() <= Date.now() + 60000) {
-    throw new Error("Meta access token has expired. Reconnect Meta.");
-  }
+  // The stored expiration is advisory; Meta is authoritative about token validity.
+  // Reauthorization may have refreshed the token while an older sync was queued.
   return decryptSecret({
     encrypted: connection.accessTokenEncrypted,
     iv: connection.accessTokenIv,
@@ -73,8 +72,10 @@ async function syncOneAccount(input: {
   });
 
   try {
+    const current = await prisma.metaAdAccount.findUnique({where:{id:input.account.id},include:{connection:true}});
+    if (!current?.enabled || !current.connection.status) throw new Error("Account disabled or disconnected.");
     const rows = await getCampaignInsights({
-      accessToken: tokenFromConnection(input.account.connection),
+      accessToken: tokenFromConnection(current.connection),
       metaAccountId: input.account.metaAccountId,
       fromDate: input.fromDate,
       toDate: input.toDate,

@@ -761,9 +761,11 @@ export default function AdsCostSyncClient({
                     Meta User ID: {connection.metaUserId}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Token expires: {formatDateTime(connection.tokenExpiresAt)}
+                    Saved token expiry: {formatDateTime(connection.tokenExpiresAt)}
                   </p>
                 </div>
+                <div className="flex flex-wrap gap-2">
+                {configured ? <a href="/api/meta-ads/connect?reauthorize=1" className="rounded-xl border border-blue-200 px-3 py-2 text-xs font-semibold text-blue-700">Reconnect Meta</a> : null}
                 <button
                   type="button"
                   disabled={pending || !connection.status}
@@ -772,6 +774,7 @@ export default function AdsCostSyncClient({
                 >
                   {connection.status ? "Disconnect" : "Disconnected"}
                 </button>
+                </div>
               </div>
 
               <div className="mt-4 grid gap-3 lg:grid-cols-2">

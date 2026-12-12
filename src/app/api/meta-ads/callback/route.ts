@@ -142,8 +142,12 @@ export async function GET(request: NextRequest) {
           currency: account.currency || "USD",
           timezoneName: account.timezone_name || null,
           accountStatus: account.account_status ?? null,
-          enabled: true,
+          // Reconnecting an active login must not enable deliberately disabled accounts.
         },
+      });
+      await prisma.metaAdAccount.updateMany({
+        where: { metaAccountId, connectionId: persistedConnection.id, lastSyncStatus: "FAILED", OR: [{lastSyncMessage:{contains:"token"}},{lastSyncMessage:{contains:"Reconnect Meta"}}] },
+        data: { lastSyncStatus: "RECONNECTED", lastSyncMessage: "Meta login refreshed. Run Sync Now to verify spend access." },
       });
     }
 

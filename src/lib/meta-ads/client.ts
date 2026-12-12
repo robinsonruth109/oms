@@ -55,6 +55,9 @@ function assertConfigured() {
 async function readJson<T>(response: Response): Promise<T> {
   const payload = (await response.json().catch(() => ({}))) as T & GraphEnvelope<never>;
   if (!response.ok || payload.error) {
+    if (payload.error?.code === 190 || payload.error?.code === 102) {
+      throw new Error("Meta rejected the saved access token (code " + payload.error.code + "). Reconnect the affected Facebook login, then sync again.");
+    }
     throw new Error(
       payload.error?.message ||
         "Meta Graph API request failed with status " + response.status + "."

@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
   dialog.searchParams.set("state", state);
   dialog.searchParams.set("response_type", "code");
   dialog.searchParams.set("scope", "ads_read");
+  if (request.nextUrl.searchParams.get("reauthorize") === "1") dialog.searchParams.set("auth_type", "rerequest");
 
   return NextResponse.redirect(dialog);
 }

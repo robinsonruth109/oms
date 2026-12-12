@@ -9,7 +9,7 @@ export type LiveStatus = { ok: boolean; reason: string; campaigns: LiveCampaign[
 
 export async function readCampaignStatus(account: Account): Promise<LiveStatus> {
   if (!account.enabled || !account.connection.status) return { ok: false, reason: "Account disabled or disconnected", campaigns: [] };
-  if (account.connection.tokenExpiresAt && account.connection.tokenExpiresAt.getTime() <= Date.now()) return { ok: false, reason: "Meta token expired", campaigns: [] };
+  // Let Meta validate the credential rather than rejecting cached expiration metadata.
   try {
     const token = decryptSecret({ encrypted: account.connection.accessTokenEncrypted, iv: account.connection.accessTokenIv, tag: account.connection.accessTokenTag });
     const base = "https://graph.facebook.com/" + metaGraphVersion() + "/act_" + encodeURIComponent(account.metaAccountId);

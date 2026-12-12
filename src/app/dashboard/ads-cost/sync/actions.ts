@@ -628,7 +628,7 @@ export async function syncMetaAdsNow(input: {
 
     return {
       success: result.failureCount === 0 && result.successCount > 0,
-      message: result.message,
+      message: result.message + (result.failureCount ? " " + result.results.filter(row => !row.success).slice(0,3).map(row => row.accountName + ": " + row.message).join(" | ") : ""),
     };
   } catch (error) {
     return {

@@ -3,7 +3,7 @@ import {createHash,randomUUID} from "node:crypto";
 import {deliverHrMail} from "@/lib/hr-email/send";
 import {validHrEmail} from "@/lib/hr-email/address";
 import {getSignatureAdmin,scopeForRole,readSignatureImage} from "@/lib/recruitment/signature-storage";
-import {isSignatureRole,type SignatureImages} from "@/lib/recruitment/signature-types";
+import {isSignatureRole,validSignatureDate,type SignatureImages} from "@/lib/recruitment/signature-types";
 import {loadEmploymentPdfProfile} from "@/lib/recruitment/server";
 import {createPermanentPacket,createProbationPacket} from "@/lib/recruitment/pdf";
 export const runtime="nodejs";
@@ -26,15 +26,16 @@ export async function POST(request:NextRequest,context:{params:Promise<{userId:s
     if(sendEmail && (!record.email || !validHrEmail(record.email) || body.recipient!==record.email || body.confirmRecipient!==true))return fail("Confirm the saved employee email address before sending.",409);
     const profile=await loadEmploymentPdfProfile(userId);if(!profile)return fail("Staff record not found",404);
     const images:SignatureImages={};
-    const audit:Array<{role:string;name:string;version:string;imageSha256:string}>=[];
+    const audit:Array<{role:string;name:string;version:string;imageSha256:string;signatureDate:string}>=[];
     for(const item of body.selected){
       if(!isSignatureRole(item?.role)||typeof item.version!=="string"||images[item.role])return fail("Invalid signature selection.");
       const role=item.role;
+      if(!validSignatureDate(item.signatureDate))return fail("Enter a valid signature date for every selected signer.");
       const asset=await prisma.hrSignatureAsset.findUnique({where:{scope_role:{scope:scopeForRole(role,userId),role}}});
       if(!asset||asset.version!==item.version)return fail("Signature was replaced or removed. Reload and review again.",409);
       const data=await readSignatureImage(asset.objectKey);
-      images[role]={data,name:asset.signerName};
-      audit.push({role,name:asset.signerName,version:asset.version,imageSha256:createHash("sha256").update(data).digest("hex")});
+      images[role]={data,name:asset.signerName,signatureDate:item.signatureDate};
+      audit.push({role,name:asset.signerName,version:asset.version,signatureDate:item.signatureDate,imageSha256:createHash("sha256").update(data).digest("hex")});
     }
     const bytes=Buffer.from(packet==="PERMANENT"?await createPermanentPacket(profile,images):await createProbationPacket(profile,images));
     const issuance=await prisma.hrSignatureIssue.create({data:{staffUserId:userId,packetType:packet,signaturesJson:JSON.stringify(audit),consentReference:consent,pdfSha256:createHash("sha256").update(bytes).digest("hex"),issuedByUserId:admin}});

@@ -39,3 +39,14 @@ test("expanded permanent packet contains payroll, leave, role duties and manual 
   assert.match(blocks[2].bodyHtml, /সম্মতি ও স্বাক্ষর/);
   assert.match(blocks[2].bodyHtml, /Content Editor/);
 });
+
+test("appointment and agreement include merit increments and lawful resignation notice", () => {
+  const blocks = buildPermanentDocumentBlocks(profile);
+  for (const block of blocks.slice(1)) {
+    assert.match(block.bodyHtml, /দক্ষতাভিত্তিক বেতন বৃদ্ধি/);
+    assert.match(block.bodyHtml, /৬০ \(ষাট\) দিন/);
+    assert.match(block.bodyHtml, /লিখিত পদত্যাগের নোটিশ/);
+    assert.match(block.bodyHtml, /কম নোটিশকাল/);
+    assert.match(block.bodyHtml, /নোটিশ মওকুফ/);
+  }
+});

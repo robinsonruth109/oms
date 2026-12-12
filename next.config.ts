@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
 
   serverExternalPackages: [
     "@prisma/client",
+    "@napi-rs/canvas",
     "@prisma/adapter-mariadb",
     "firebase-admin",
     "mariadb",

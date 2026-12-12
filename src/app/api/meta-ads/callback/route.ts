@@ -1,3 +1,4 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import { getServerSession } from "next-auth";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
@@ -16,7 +17,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function target(request: NextRequest, params: Record<string, string>) {
-  const url = new URL("/dashboard/ads-cost/sync", request.url);
+  const url = publicAppUrl("/dashboard/ads-cost/sync", request.nextUrl.origin);
   for (const [key, value] of Object.entries(params)) {
     url.searchParams.set(key, value);
   }
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
 
   if (!session?.user || session.user.role !== "ADMIN") {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(publicAppUrl("/login", request.nextUrl.origin));
   }
 
   const cookieStore = await cookies();

@@ -1,3 +1,4 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import { getToken } from "next-auth/jwt";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -157,7 +158,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!token) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(publicAppUrl("/login", request.nextUrl.origin));
   }
 
   const role = String(token.role || "");
@@ -171,11 +172,11 @@ export async function proxy(request: NextRequest) {
       role === "PACKAGING_AGENT" ||
       role === "CLEANING_STAFF")
   ) {
-    return NextResponse.redirect(new URL(roleHome(role), request.url));
+    return NextResponse.redirect(publicAppUrl(roleHome(role), request.nextUrl.origin));
   }
 
   if (!isAllowed(pathname, role, userId)) {
-    return NextResponse.redirect(new URL(roleHome(role), request.url));
+    return NextResponse.redirect(publicAppUrl(roleHome(role), request.nextUrl.origin));
   }
 
   return NextResponse.next();

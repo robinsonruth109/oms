@@ -1,10 +1,11 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import {NextRequest,NextResponse} from "next/server";
 import {getSignatureAdmin} from "@/lib/recruitment/signature-storage";
 import {oauthClient,gmailRedirectUri,GMAIL_SCOPE,tokenRequest,saveSender} from "@/lib/hr-email/oauth";
 import {validHrEmail} from "@/lib/hr-email/address";
 export const runtime="nodejs";export const dynamic="force-dynamic";
 export async function GET(request:NextRequest){
-  function done(result:string){const r=NextResponse.redirect(new URL("/dashboard/shop-settings?hrEmail="+result,request.url));r.cookies.set("hr_email_oauth","",{path:"/api/admin/hr-email/callback",maxAge:0,httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax"});return r;}
+  function done(result:string){const r=NextResponse.redirect(publicAppUrl("/dashboard/shop-settings?hrEmail="+result, request.nextUrl.origin));r.cookies.set("hr_email_oauth","",{path:"/api/admin/hr-email/callback",maxAge:0,httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax"});return r;}
   try{
     const admin=await getSignatureAdmin(),raw=request.cookies.get("hr_email_oauth")?.value;
     if(!admin||!raw)return done("authorization_failed");

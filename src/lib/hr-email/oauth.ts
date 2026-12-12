@@ -1,8 +1,9 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import "server-only";
 import {decryptSecret,encryptSecret} from "@/lib/shop-settings-crypto";
 export const GMAIL_SCOPE="https://www.googleapis.com/auth/gmail.send";
 export function gmailRedirectUri(origin:string){
-  return (process.env.NEXTAUTH_URL?.trim()||origin).replace(/\/$/,"")+"/api/admin/hr-email/callback";
+  return publicAppUrl("/api/admin/hr-email/callback", origin).toString();
 }
 export async function getEmailConfig(){
   const {prisma}=await import("@/lib/prisma");

@@ -1,3 +1,4 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import {NextRequest,NextResponse} from "next/server";
 import {randomBytes,createHash} from "node:crypto";
 import {getSignatureAdmin} from "@/lib/recruitment/signature-storage";
@@ -12,5 +13,5 @@ export async function GET(request:NextRequest){
     const response=NextResponse.redirect(url);
     response.cookies.set("hr_email_oauth",Buffer.from(JSON.stringify({state,verifier,admin,clientId:client.client_id})).toString("base64url"),{httpOnly:true,secure:process.env.NODE_ENV==="production",sameSite:"lax",path:"/api/admin/hr-email/callback",maxAge:600});
     return response;
-  }catch{return NextResponse.redirect(new URL("/dashboard/shop-settings?hrEmail=configuration_required",request.url));}
+  }catch{return NextResponse.redirect(publicAppUrl("/dashboard/shop-settings?hrEmail=configuration_required", request.nextUrl.origin));}
 }

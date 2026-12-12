@@ -1,3 +1,4 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 type GraphEnvelope<T> = {
   data?: T[];
   paging?: { next?: string };
@@ -35,7 +36,7 @@ export function metaGraphVersion() {
 export function metaRedirectUri(origin: string) {
   return (
     process.env.META_ADS_REDIRECT_URI?.trim() ||
-    origin.replace(/\/$/, "") + "/api/meta-ads/callback"
+    publicAppUrl("/api/meta-ads/callback", origin).toString()
   );
 }
 

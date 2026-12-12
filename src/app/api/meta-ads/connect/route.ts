@@ -1,3 +1,4 @@
+import { publicAppUrl } from "@/lib/public-app-url";
 import { randomBytes } from "node:crypto";
 
 import { getServerSession } from "next-auth";
@@ -13,17 +14,17 @@ export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
 
   if (!session?.user) {
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(publicAppUrl("/login", request.nextUrl.origin));
   }
 
   if (session.user.role !== "ADMIN") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(publicAppUrl("/dashboard", request.nextUrl.origin));
   }
 
   const appId = process.env.META_ADS_APP_ID?.trim();
   if (!appId || !process.env.META_ADS_APP_SECRET?.trim()) {
     return NextResponse.redirect(
-      new URL("/dashboard/ads-cost/sync?error=meta_app_not_configured", request.url)
+      publicAppUrl("/dashboard/ads-cost/sync?error=meta_app_not_configured", request.nextUrl.origin)
     );
   }
 

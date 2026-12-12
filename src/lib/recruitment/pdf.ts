@@ -119,11 +119,13 @@ function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, brand
   return `
     <section class="document-page">
       <header class="office-header">
-        <div class="office-brand">
+        <div class="office-brand ${branding.useLogo && branding.logoData ? "has-logo" : "text-brand"}">
           ${branding.useLogo && branding.logoData ? `<img class="brand-logo" src="${escapeHtml(branding.logoData)}" alt="Trendy Deals BD" />` : `<div class="brand-name">Trendy Deals BD</div>`}
-          <div class="brand-meta proprietor">প্রোপ্রাইটর: আবদুল্লাহ আল আজাদ</div>
-          <div class="brand-meta">Phone: 01712969880</div>
-          <div class="brand-meta">Authorized by Abdullah Al Sabbir</div>
+          <div class="brand-details">
+            <div class="brand-meta proprietor">প্রোপ্রাইটর: আবদুল্লাহ আল আজাদ</div>
+            <div class="brand-meta">Phone: 01712969880</div>
+            <div class="brand-meta">Authorized by CMO Abdullah Al Sabbir</div>
+          </div>
         </div>
         <div class="document-heading">
           <div class="document-title">${escapeHtml(block.title)}</div>
@@ -215,7 +217,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     .page-watermark { position: fixed; inset: 0; z-index: 0; pointer-events: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(12, 1fr); opacity: .045; overflow: hidden; }
     .watermark-cell { display:flex; align-items:center; justify-content:center; transform:rotate(-26deg); gap:2mm; color:#24384d; font: 700 10px Arial,sans-serif; white-space:nowrap; }
     .watermark-logo { display:block; width:24mm; height:10mm; background-image:var(--watermark-logo); background-position:center; background-repeat:no-repeat; background-size:contain; }
-    .brand-logo { display:block; max-width: 68mm; max-height: 24mm; width:auto; height:auto; object-fit:contain; object-position:left center; margin-bottom:3mm; }
+    .brand-logo { display:block; flex:0 0 32mm; width:32mm; height:19mm; object-fit:contain; object-position:center; margin:0; }
     .signatures { background:white; }
 
     .document-page:last-child {
@@ -224,21 +226,23 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     }
 
     .office-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 8mm;
+      display: grid;
+      grid-template-columns: minmax(0, 61fr) minmax(0, 39fr);
+      align-items: center;
+      gap: 5mm;
       break-inside: avoid;
+      background: white;
     }
 
-    .office-brand {
-      flex: 1 1 45%;
-    }
+    .office-brand { min-width:0; }
+    .office-brand.has-logo { display:flex; align-items:center; gap:3mm; }
+    .brand-details { min-width:0; }
+    .text-brand .brand-details { margin-top: 2mm; }
 
     .brand-name {
       font-family: Arial, Helvetica, sans-serif;
-      font-size: 29px;
-      line-height: 1.12;
+      font-size: 25px;
+      line-height: 1.1;
       font-weight: 700;
       color: #17283c;
       letter-spacing: .1px;
@@ -247,22 +251,23 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     .brand-meta {
       font-family: Arial, Helvetica, sans-serif;
       color: #64748b;
-      font-size: 12px;
-      line-height: 1.55;
-      margin-top: 2px;
+      font-size: 11px;
+      line-height: 1.35;
+      margin: 0 0 1mm;
+      overflow-wrap: anywhere;
     }
 
     .brand-meta.proprietor { font-family: "Noto Sans Bengali Local", sans-serif; font-weight: 600; color: #17283c; }
 
     .document-heading {
-      flex: 1 1 55%;
+      min-width: 0;
       text-align: right;
-      padding-top: 1px;
+      padding: 0;
     }
 
     .document-title {
-      font-size: 20px;
-      line-height: 1.35;
+      font-size: 19px;
+      line-height: 1.25;
       font-weight: 700;
       color: #111827;
       white-space: normal;
@@ -283,7 +288,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     }
 
     .header-rule {
-      margin: 5mm 0 4mm;
+      margin: 3mm 0 3mm;
       height: 2px;
       background: #253b52;
     }

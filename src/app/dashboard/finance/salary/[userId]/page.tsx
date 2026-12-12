@@ -9,6 +9,10 @@ import {
   calculateSalaryTotals,
   getSalaryMonthWithFallback,
   getSalaryAttendance,
+  previousSalaryMonth,
+  salaryPaymentWindow,
+  getEmployeeLoanLedger,
+  LOAN_TYPES,
   normalizeSalaryMonth,
   SALARY_TRANSACTION_LABELS,
 } from "@/lib/finance/salary";
@@ -47,11 +51,12 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
   if (!user) notFound();
 
   const paramValues = (await searchParams) || {};
-  const defaultMonth = getBangladeshDateInputValue().slice(0, 7);
+  const defaultMonth = canManage ? previousSalaryMonth() : getBangladeshDateInputValue().slice(0, 7);
   let month = defaultMonth;
   try { month = normalizeSalaryMonth(paramValues.month || defaultMonth); } catch { month = defaultMonth; }
 
-  const salaryMonth = await getSalaryMonthWithFallback(userId, month);
+  const [salaryMonth,loanLedger] = await Promise.all([getSalaryMonthWithFallback(userId, month),getEmployeeLoanLedger(userId)]);
+  const paymentWindow=salaryPaymentWindow(month);
   const attendance = salaryMonth ? await getSalaryAttendance(userId, month, salaryMonth.baseSalary, salaryMonth.incrementAmount) : undefined;
   const totals = salaryMonth
     ? calculateSalaryTotals({ baseSalary: salaryMonth.baseSalary, incrementAmount: salaryMonth.incrementAmount, transactions: salaryMonth.transactions, attendance })
@@ -72,12 +77,13 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
         </div>
       </section>
 
+      <section className="rounded-2xl border bg-white p-4 text-sm"><b>Salary period: {month}</b><p className="text-slate-600">Your usual payment window: {paymentWindow.start} to {paymentWindow.end}. Earlier payment is allowed; follow the applicable statutory deadline.</p><p className="mt-2">Employee owes company (all-time loan balance): <b>{taka(loanLedger.balance)}</b> · Salary loan recovery this month: <b>{taka(totals.loanRecovery)}</b></p></section>
       {!profile ? <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-800">Salary has not been configured for this employee yet.</section> : null}
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-500">Base Salary</p><p className="mt-2 text-xl font-bold">{taka(totals.baseSalary)}</p></div>
         <div className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-500">Increment + Bonus</p><p className="mt-2 text-xl font-bold text-emerald-700">{taka(totals.increment + totals.bonus)}</p><p className="mt-1 text-xs text-slate-500">Increment {taka(totals.increment)} · Bonus {taka(totals.bonus)}</p></div>
-        <div className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-500">Salary Paid</p><p className="mt-2 text-xl font-bold text-blue-700">{taka(totals.salaryPaid)}</p><p className="mt-1 text-xs text-slate-500">Advance + partial + full</p></div>
+        <div className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-500">Salary Paid</p><p className="mt-2 text-xl font-bold text-blue-700">{taka(totals.salaryPaid)}</p><p className="mt-1 text-xs text-slate-500">Cash / bank salary payments; loan recovery shown separately</p></div>
         <div className="rounded-2xl border bg-white p-4 shadow-sm"><p className="text-xs uppercase tracking-wide text-slate-500">Total Outstanding</p><p className="mt-2 text-xl font-bold text-amber-700">{taka(totals.totalOutstanding)}</p><p className="mt-1 text-xs text-slate-500">Salary {taka(totals.salaryBalance)} · Liability {taka(totals.liabilityBalance)}</p></div>
       </section>
 
@@ -101,7 +107,7 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
             <div className="mb-4 flex items-center gap-2"><CircleDollarSign className="h-5 w-5" /><div><h2 className="font-bold">Add Monthly Adjustment</h2><p className="text-sm text-slate-500">Bonus and liability use the selected month. Fine always posts to the calendar month of its Date.</p></div></div>
             <form action={addSalaryTransactionAction} className="grid gap-3 sm:grid-cols-2">
               <input type="hidden" name="userId" value={userId} /><input type="hidden" name="month" value={month} />
-              <label><span className="mb-1 block text-sm font-medium">Type</span><select name="type" className="min-h-11 w-full rounded-xl border px-3 text-sm"><option value="BONUS">Bonus</option><option value="LIABILITY_ADD">Liability / Other Payable</option><option value="FINE">Fine</option></select></label>
+              <label><span className="mb-1 block text-sm font-medium">Type</span><select name="type" className="min-h-11 w-full rounded-xl border px-3 text-sm"><option value="BONUS">Bonus</option><option value="LIABILITY_ADD">Company Owes Employee / Other Payable</option><option value="FINE">Fine</option></select></label>
               <label><span className="mb-1 block text-sm font-medium">Amount</span><input name="amount" type="number" min="0.01" step="0.01" required className="min-h-11 w-full rounded-xl border px-3 text-sm" /></label>
               <label><span className="mb-1 block text-sm font-medium">Date</span><input name="transactionDate" type="date" defaultValue={today} required className="min-h-11 w-full rounded-xl border px-3 text-sm" /></label>
               <label><span className="mb-1 block text-sm font-medium">Note</span><input name="note" className="min-h-11 w-full rounded-xl border px-3 text-sm" placeholder="Optional note" /></label>
@@ -110,20 +116,21 @@ export default async function SalaryDetailsPage({ params, searchParams }: PagePr
           </div>
 
           <div className="rounded-3xl border bg-white p-5 shadow-sm">
-            <div className="mb-4 flex items-center gap-2"><Banknote className="h-5 w-5" /><div><h2 className="font-bold">Pay Agent</h2><p className="text-sm text-slate-500">For Advance Salary, select the exact salary month that should be reduced. Salary payments automatically create a Cash Khoroch entry in Daily Costing.</p></div></div>
+            <div className="mb-4 flex items-center gap-2"><Banknote className="h-5 w-5" /><div><h2 className="font-bold">Pay Agent</h2><p className="text-sm text-slate-500">Choose the salary month separately from actual payment date. Advances, payments and loan cash movements link to Daily Costing; salary recovery is non-cash.</p></div></div>
             <PayAgentForm userId={userId} selectedMonth={month} today={today} />
             <form action={addSalaryTransactionAction} className="mt-3">
               <input type="hidden" name="userId" value={userId} /><input type="hidden" name="month" value={month} /><input type="hidden" name="type" value="FULL_SALARY" /><input type="hidden" name="amount" value="0" /><input type="hidden" name="transactionDate" value={today} /><input type="hidden" name="note" value="Full remaining monthly salary paid" />
-              <button disabled={totals.salaryBalance <= 0 || Boolean(attendance?.pendingDays)} className="min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{attendance ? "Pay Accrued Remaining Salary" : "Pay Full Remaining Salary"} ({taka(totals.salaryBalance)})</button>
+              <button disabled={totals.salaryBalance <= 0 || Boolean(attendance?.pendingDays) || month >= today.slice(0,7)} className="min-h-11 w-full rounded-xl border border-emerald-300 bg-emerald-50 px-4 text-sm font-bold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">Pay Full Remaining Salary ({taka(totals.salaryBalance)})</button>
             </form>
           </div>
         </section>
       ) : null}
 
+      <section className="rounded-3xl border bg-white p-5 shadow-sm"><h2 className="font-bold">Employee Loan Ledger (all months)</h2><p className="mt-1 text-sm text-slate-500">Company receivable, separate from company payables and salary.</p><div className="overflow-x-auto"><table className="min-w-full text-sm"><thead><tr className="bg-slate-50 text-left"><th className="p-3">Actual Date</th><th className="p-3">Salary / Posting Month</th><th className="p-3">Type</th><th className="p-3">Amount</th><th className="p-3">Reference</th></tr></thead><tbody>{loanLedger.rows.map(row=><tr key={row.id} className="border-t"><td className="p-3">{formatBangladeshDate(row.transactionDate)}</td><td className="p-3">{getBangladeshDateInputValue(row.salaryMonth.monthDate).slice(0,7)}</td><td className="p-3">{SALARY_TRANSACTION_LABELS[row.type]}</td><td className="p-3">{taka(row.amount)}</td><td className="p-3">{row.note}</td></tr>)}</tbody></table></div>{!loanLedger.rows.length?<p className="p-3 text-sm text-slate-500">No loan entries.</p>:null}</section>
       <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
         <div className="flex items-center gap-2 border-b p-5"><ReceiptText className="h-5 w-5 text-slate-600" /><div><h2 className="font-bold">Monthly Salary Ledger</h2><p className="text-sm text-slate-500">Every bonus, fine, liability and payment is listed here.</p></div></div>
         <div className="overflow-x-auto"><table className="min-w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-5 py-3">Date</th><th className="px-5 py-3">Type</th><th className="px-5 py-3">Amount</th><th className="px-5 py-3">Note</th><th className="px-5 py-3">Entered By</th>{canManage ? <th className="px-5 py-3">Action</th> : null}</tr></thead><tbody>
-          {salaryMonth?.transactions.map((transaction) => <tr key={transaction.id} className="border-t"><td className="px-5 py-3 whitespace-nowrap">{formatBangladeshDate(transaction.transactionDate)}</td><td className="px-5 py-3 font-semibold">{SALARY_TRANSACTION_LABELS[transaction.type]}</td><td className="px-5 py-3 font-bold">{taka(transaction.amount)}</td><td className="max-w-md px-5 py-3 text-slate-600">{transaction.note || "-"}</td><td className="px-5 py-3">{transaction.createdByUser?.name || "Admin"}</td>{canManage ? <td className="px-5 py-3"><form action={deleteSalaryTransactionAction}><input type="hidden" name="id" value={transaction.id} /><input type="hidden" name="userId" value={userId} /><ConfirmSubmitButton message="Delete this salary transaction? The monthly totals will be recalculated." className="rounded-lg border px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50">Delete</ConfirmSubmitButton></form></td> : null}</tr>)}
+          {salaryMonth?.transactions.map((transaction) => <tr key={transaction.id} className="border-t"><td className="px-5 py-3 whitespace-nowrap">{formatBangladeshDate(transaction.transactionDate)}</td><td className="px-5 py-3 font-semibold">{SALARY_TRANSACTION_LABELS[transaction.type]}</td><td className="px-5 py-3 font-bold">{taka(transaction.amount)}</td><td className="max-w-md px-5 py-3 text-slate-600">{transaction.note || "-"}</td><td className="px-5 py-3">{transaction.createdByUser?.name || "Admin"}</td>{canManage ? <td className="px-5 py-3">{LOAN_TYPES.includes(transaction.type) ? <span className="text-xs text-slate-500">Locked ledger</span> : <form action={deleteSalaryTransactionAction}><input type="hidden" name="id" value={transaction.id} /><input type="hidden" name="userId" value={userId} /><ConfirmSubmitButton message="Delete this salary transaction? The monthly totals will be recalculated." className="rounded-lg border px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50">Delete</ConfirmSubmitButton></form>}</td> : null}</tr>)}
           {!salaryMonth?.transactions.length ? <tr><td colSpan={canManage ? 6 : 5} className="px-5 py-10 text-center text-slate-500">No salary transactions for {month}.</td></tr> : null}
         </tbody></table></div>
       </section>

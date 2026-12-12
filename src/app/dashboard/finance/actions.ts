@@ -14,6 +14,8 @@ import {
   calculateSalaryTotals,
   getSalaryAttendance,
   ATTENDANCE_SALARY_START_MONTH,
+  LOAN_TYPES,
+  calculateLoanBalance,
   ensureSalaryMonth,
   money,
   normalizeSalaryMonth,
@@ -226,6 +228,7 @@ const TRANSACTION_TYPES = new Set<SalaryTransactionType>([
   "FINE",
   "PARTIAL_SALARY",
   "FULL_SALARY",
+  ...LOAN_TYPES,
 ]);
 
 export async function addSalaryTransactionAction(formData: FormData) {
@@ -253,7 +256,17 @@ export async function addSalaryTransactionAction(formData: FormData) {
   let effectiveMonth = requestedMonth;
   let salaryMonth: Awaited<ReturnType<typeof ensureSalaryMonth>>;
 
-  if (rawType === "FINE") {
+  const actualDate = bangladeshBusinessDateToUtc(transactionDate);
+  const today = getBangladeshDateInputValue();
+  if (getBangladeshDateInputValue(actualDate) !== transactionDate || transactionDate > today) throw new Error("Enter a valid actual transaction date, not a future date.");
+  const paymentMethod = String(formData.get("paymentMethod") || "Cash");
+  if (!DAILY_PAYMENT_METHODS.includes(paymentMethod as (typeof DAILY_PAYMENT_METHODS)[number])) throw new Error("Invalid payment method.");
+  if (LOAN_TYPES.includes(rawType) && !note) throw new Error("Loan transactions require a reason / reference.");
+  if (rawType === "LOAN_RECOVERY" && formData.get("authorizedRecovery") !== "on") throw new Error("Confirm lawful, documented authorization for salary recovery.");
+  if (["LOAN_ISSUE","LOAN_THIRD_PARTY","LOAN_REPAYMENT"].includes(rawType)) {
+    effectiveMonth = transactionMonth;
+    salaryMonth = await ensureSalaryMonth(userId, effectiveMonth);
+  } else if (rawType === "FINE") {
     // Fines always belong to the Bangladesh calendar month in which they happen,
     // regardless of which historical salary page the admin currently has open.
     effectiveMonth = transactionMonth;
@@ -269,7 +282,7 @@ export async function addSalaryTransactionAction(formData: FormData) {
   }
 
   const attendance = await getSalaryAttendance(userId, effectiveMonth, salaryMonth.baseSalary, salaryMonth.incrementAmount);
-  if (rawType === "FULL_SALARY" && attendance?.pendingDays) throw new Error("Review missing attendance before paying full remaining salary.");
+  if (rawType === "FULL_SALARY" && (effectiveMonth >= today.slice(0,7) || attendance?.pendingDays)) throw new Error("Full salary settlement requires a completed month and reviewed attendance.");
   const totals = calculateSalaryTotals({
     attendance: rawType === "ADVANCE_SALARY" ? undefined : attendance,
     baseSalary: salaryMonth.baseSalary,
@@ -277,15 +290,15 @@ export async function addSalaryTransactionAction(formData: FormData) {
     transactions: salaryMonth.transactions,
   });
 
-  let amount = money(formData.get("amount"));
+  let amount = Math.round(money(formData.get("amount")) * 100) / 100;
 
   if (rawType === "FULL_SALARY" && amount <= 0) {
     amount = totals.salaryBalance;
   }
 
-  if (amount <= 0) throw new Error("Amount must be greater than 0.");
+  if (amount <= 0 || amount > 9999999999.99) throw new Error("Enter a valid positive amount.");
 
-  if (["ADVANCE_SALARY", "PARTIAL_SALARY", "FULL_SALARY"].includes(rawType)) {
+  if (["ADVANCE_SALARY", "PARTIAL_SALARY", "FULL_SALARY", "LOAN_RECOVERY"].includes(rawType)) {
     if (totals.salaryBalance <= 0) {
       throw new Error("This salary month is already fully paid.");
     }
@@ -321,6 +334,16 @@ export async function addSalaryTransactionAction(formData: FormData) {
   if (!user) throw new Error("Employee not found.");
 
   await prisma.$transaction(async (tx) => {
+    // Recheck against current committed ledger inside the same serializable transaction.
+    const liveMonth = await tx.salaryMonth.findUniqueOrThrow({where:{id:salaryMonth.id},include:{transactions:true}});
+    const liveTotals = calculateSalaryTotals({baseSalary:liveMonth.baseSalary,incrementAmount:liveMonth.incrementAmount,transactions:liveMonth.transactions,attendance:rawType==="ADVANCE_SALARY"?undefined:attendance});
+    if (["ADVANCE_SALARY","PARTIAL_SALARY","FULL_SALARY","LOAN_RECOVERY"].includes(rawType) && amount > liveTotals.salaryBalance + 0.009) throw new Error("Salary balance changed; refresh before payment.");
+    if (rawType==="LIABILITY_PAYMENT" && amount > liveTotals.liabilityBalance+0.009) throw new Error("Liability balance changed; refresh.");
+    if (LOAN_TYPES.includes(rawType)) {
+      const loans = await tx.salaryTransaction.findMany({where:{userId,type:{in:LOAN_TYPES}},select:{type:true,amount:true,transactionDate:true}});
+      if (loans.some(row=>row.transactionDate>actualDate)) throw new Error("Loan entries must be recorded in chronological order.");
+      if (["LOAN_RECOVERY","LOAN_REPAYMENT"].includes(rawType) && amount > calculateLoanBalance(loans)+0.009) throw new Error("Amount exceeds employee's outstanding loan.");
+    }
     const salaryTransaction = await tx.salaryTransaction.create({
       data: {
         salaryMonthId: salaryMonth.id,
@@ -336,22 +359,22 @@ export async function addSalaryTransactionAction(formData: FormData) {
     if (
       rawType === "ADVANCE_SALARY" ||
       rawType === "PARTIAL_SALARY" ||
-      rawType === "FULL_SALARY"
+      rawType === "FULL_SALARY" || rawType === "LIABILITY_PAYMENT" || rawType === "LOAN_ISSUE" || rawType === "LOAN_THIRD_PARTY" || rawType === "LOAN_REPAYMENT"
     ) {
       const category =
-        rawType === "ADVANCE_SALARY" ? "Salary Advance" : "Salary";
+        rawType === "ADVANCE_SALARY" ? "Salary Advance" : rawType === "LIABILITY_PAYMENT" ? "Employee Payable Settlement" : LOAN_TYPES.includes(rawType) ? "Employee Loan" : "Salary";
       const paymentLabel =
         rawType === "ADVANCE_SALARY"
           ? "Salary advance"
           : rawType === "FULL_SALARY"
             ? "Full salary payment"
-            : "Partial salary payment";
+            : rawType === "PARTIAL_SALARY" ? "Partial salary payment" : rawType.replaceAll("_"," ");
 
       await tx.financeDailyCost.create({
         data: {
           costDate: bangladeshBusinessDateToUtc(transactionDate),
           bookType: "GENERAL",
-          entryType: "KHOROCH",
+          entryType: rawType === "LOAN_REPAYMENT" ? "JOMA" : "KHOROCH",
           category,
           description:
             paymentLabel +
@@ -362,7 +385,7 @@ export async function addSalaryTransactionAction(formData: FormData) {
             ") - " +
             effectiveMonth,
           amount,
-          paymentMethod: "Cash",
+          paymentMethod,
           note:
             (note ? note + " | " : "") +
             "Auto-created from Salary Management for salary month " +
@@ -373,7 +396,7 @@ export async function addSalaryTransactionAction(formData: FormData) {
         },
       });
     }
-  });
+  }, { isolationLevel: "Serializable" });
 
   revalidatePath("/dashboard/finance/salary");
   revalidatePath(`/dashboard/finance/salary/${userId}`);
@@ -382,7 +405,7 @@ export async function addSalaryTransactionAction(formData: FormData) {
 
   if (
     effectiveMonth !== requestedMonth &&
-    (rawType === "ADVANCE_SALARY" || rawType === "FINE")
+    (rawType === "ADVANCE_SALARY" || rawType === "FINE" || LOAN_TYPES.includes(rawType))
   ) {
     redirect(
       `/dashboard/finance/salary/${userId}?month=${encodeURIComponent(
@@ -398,6 +421,9 @@ export async function deleteSalaryTransactionAction(formData: FormData) {
   const id = requiredString(formData.get("id"), "Transaction ID");
   const userId = requiredString(formData.get("userId"), "Employee");
 
+  const record=await prisma.salaryTransaction.findUnique({where:{id},select:{userId:true,type:true}});
+  if (!record || record.userId !== userId) throw new Error("Transaction not found.");
+  if (LOAN_TYPES.includes(record.type)) throw new Error("Loan ledger entries cannot be deleted; contact payroll administrator for an audited correction.");
   await prisma.salaryTransaction.delete({ where: { id } });
   revalidatePath("/dashboard/finance/daily-costing");
   revalidatePath("/dashboard/finance/salary");

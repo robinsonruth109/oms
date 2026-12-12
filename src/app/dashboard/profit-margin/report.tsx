@@ -166,6 +166,8 @@ function costIncluded(category: string) {
   return ![
     "salary",
     "salary advance",
+    "employee loan",
+    "employee payable settlement",
     "product purchase",
     "product purchases",
     "product purches",

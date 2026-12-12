@@ -5,7 +5,7 @@ import { PageSizes } from "pdf-lib";
 import { authOptions } from "@/lib/auth";
 import { getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { createFinancePdf, drawBusinessHeader, drawTableCell } from "@/lib/finance/pdf";
-import { calculateSalaryTotals, ensureSalaryMonth, normalizeSalaryMonth, getSalaryAttendance } from "@/lib/finance/salary";
+import { calculateSalaryTotals, ensureSalaryMonth, normalizeSalaryMonth, getSalaryAttendance, previousSalaryMonth } from "@/lib/finance/salary";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
   let month: string;
   try {
-    month = normalizeSalaryMonth(request.nextUrl.searchParams.get("month") || getBangladeshDateInputValue().slice(0, 7));
+    month = normalizeSalaryMonth(request.nextUrl.searchParams.get("month") || previousSalaryMonth());
   } catch {
     return new NextResponse("Invalid month", { status: 400 });
   }
@@ -47,6 +47,7 @@ export async function GET(request: NextRequest) {
     increment: number;
     bonus: number;
     advance: number;
+    recovery: number;
     liability: number;
     fine: number;
     earned: number;
@@ -75,6 +76,7 @@ export async function GET(request: NextRequest) {
       increment: totals.increment,
       bonus: totals.bonus,
       advance: totals.advance,
+      recovery: totals.loanRecovery,
       liability: totals.liabilityBalance,
       fine: totals.fine,
       earned: totals.attendanceEarned,
@@ -89,8 +91,8 @@ export async function GET(request: NextRequest) {
   const pageHeight = PageSizes.A4[0];
   const pageSize: [number, number] = [pageWidth, pageHeight];
   const margin = 24;
-  const headers = ["SL", "Agent Name", "Base + Inc", "Earned", "Absent", "Review", "Bonus", "Advance", "Liability", "Fines", "Net Payable", "Signature"];
-  const widths = [24, 104, 66, 65, 60, 60, 52, 55, 58, 50, 72, 85];
+  const headers = ["SL", "Agent Name", "Base + Inc", "Earned", "Absent", "Review", "Bonus", "Advance", "Loan Recovery", "Liability", "Fines", "Net Payable", "Signature"];
+  const widths = [22, 96, 60, 60, 48, 48, 45, 50, 65, 52, 45, 66, 72];
   const headerHeight = 30;
   const rowHeight = 32;
   const bottomReserve = 44;
@@ -101,7 +103,7 @@ export async function GET(request: NextRequest) {
   const drawHeaders = () => {
     let x = margin;
     headers.forEach((header, index) => {
-      drawTableCell({ page, font, text: header, x, yTop: y, width: widths[index], height: headerHeight, size: 8, header: true, align: index === 0 ? "center" : index >= 2 && index <= 10 ? "right" : "left" });
+      drawTableCell({ page, font, text: header, x, yTop: y, width: widths[index], height: headerHeight, size: 8, header: true, align: index === 0 ? "center" : index >= 2 && index <= 11 ? "right" : "left" });
       x += widths[index];
     });
     y -= headerHeight;
@@ -124,6 +126,7 @@ export async function GET(request: NextRequest) {
       money(row.pending),
       money(row.bonus),
       money(row.advance),
+      money(row.recovery),
       money(row.liability),
       money(row.fine),
       money(row.netPayable),
@@ -132,7 +135,7 @@ export async function GET(request: NextRequest) {
 
     let x = margin;
     values.forEach((value, colIndex) => {
-      drawTableCell({ page, font, text: value.replace("\n", " "), x, yTop: y, width: widths[colIndex], height: rowHeight, size: 7.8, align: colIndex === 0 ? "center" : colIndex >= 2 && colIndex <= 10 ? "right" : "left" });
+      drawTableCell({ page, font, text: value.replace("\n", " "), x, yTop: y, width: widths[colIndex], height: rowHeight, size: 7.8, align: colIndex === 0 ? "center" : colIndex >= 2 && colIndex <= 11 ? "right" : "left" });
       x += widths[colIndex];
     });
     y -= rowHeight;

@@ -10,11 +10,15 @@ async function getPrisma() {
 export const SALARY_TRANSACTION_LABELS: Record<SalaryTransactionType, string> = {
   BONUS: "Bonus",
   ADVANCE_SALARY: "Advance Salary",
-  LIABILITY_ADD: "Liability / Other Payable",
+  LIABILITY_ADD: "Company Owes Employee / Other Payable",
   LIABILITY_PAYMENT: "Liability Payment",
   FINE: "Fine",
   PARTIAL_SALARY: "Partial Salary",
   FULL_SALARY: "Full Salary",
+  LOAN_ISSUE: "Employee Loan Disbursement",
+  LOAN_THIRD_PARTY: "Loan Paid on Employee Behalf",
+  LOAN_RECOVERY: "Loan Recovery from Salary",
+  LOAN_REPAYMENT: "Employee Loan Cash / Bank Repayment",
 };
 
 export function normalizeSalaryMonth(value: string) {
@@ -25,6 +29,24 @@ export function normalizeSalaryMonth(value: string) {
   return month;
 }
 
+export function previousSalaryMonth(today = getBangladeshDateInputValue()) {
+  const [year, month] = today.slice(0,7).split("-").map(Number);
+  return new Date(Date.UTC(year,month-2,1)).toISOString().slice(0,7);
+}
+export function salaryPaymentWindow(month:string) {
+  const [year,m] = normalizeSalaryMonth(month).split("-").map(Number);
+  const next = new Date(Date.UTC(year,m,1)).toISOString().slice(0,7);
+  return {start:next+"-10",end:next+"-20",month:next};
+}
+export const LOAN_TYPES: SalaryTransactionType[] = ["LOAN_ISSUE","LOAN_THIRD_PARTY","LOAN_RECOVERY","LOAN_REPAYMENT"];
+export function calculateLoanBalance(rows: Array<{type:SalaryTransactionType;amount:unknown}>) {
+  return Math.round(rows.reduce((sum,r)=>sum+(r.type==="LOAN_ISSUE"||r.type==="LOAN_THIRD_PARTY"?money(r.amount):r.type==="LOAN_RECOVERY"||r.type==="LOAN_REPAYMENT"?-money(r.amount):0),0)*100)/100;
+}
+export async function getEmployeeLoanLedger(userId:string) {
+  const prisma = await getPrisma();
+  const rows=await prisma.salaryTransaction.findMany({where:{userId,type:{in:LOAN_TYPES}},include:{salaryMonth:{select:{monthDate:true}}},orderBy:[{transactionDate:"desc"},{createdAt:"desc"}]});
+  return {rows,balance:calculateLoanBalance(rows)};
+}
 export function salaryMonthDate(value: string) {
   const month = normalizeSalaryMonth(value);
   return bangladeshBusinessDateToUtc(`${month}-01`);
@@ -99,6 +121,7 @@ export type SalaryTotals = {
   partialPaid: number;
   fullPaid: number;
   salaryPaid: number;
+  loanRecovery: number;
   salaryBalance: number;
   liability: number;
   liabilityPaid: number;
@@ -122,6 +145,7 @@ export function calculateSalaryTotals(input: {
   let fullPaid = 0;
   let liability = 0;
   let liabilityPaid = 0;
+  let loanRecovery = 0;
 
   for (const transaction of input.transactions) {
     const amount = money(transaction.amount);
@@ -141,6 +165,9 @@ export function calculateSalaryTotals(input: {
       case "FULL_SALARY":
         fullPaid += amount;
         break;
+      case "LOAN_RECOVERY":
+        loanRecovery += amount;
+        break;
       case "LIABILITY_ADD":
         liability += amount;
         break;
@@ -154,7 +181,7 @@ export function calculateSalaryTotals(input: {
   const salaryGross = attendanceEarned + bonus;
   const salaryDue = Math.max(0, salaryGross - fine);
   const salaryPaid = advance + partialPaid + fullPaid;
-  const salaryBalance = Math.max(0, salaryDue - salaryPaid);
+  const salaryBalance = Math.max(0, Math.round((salaryDue - salaryPaid - loanRecovery)*100)/100);
   const liabilityBalance = Math.max(0, liability - liabilityPaid);
 
   return {
@@ -165,13 +192,14 @@ export function calculateSalaryTotals(input: {
     attendanceEarned,
     attendanceDeduction: input.attendance?.absentDeduction ?? 0,
     attendancePending: input.attendance?.pendingAmount ?? 0,
-    overpaid: Math.max(0, salaryPaid - salaryDue),
+    overpaid: Math.max(0, salaryPaid + loanRecovery - salaryDue),
     fine,
     salaryDue,
     advance,
     partialPaid,
     fullPaid,
     salaryPaid,
+    loanRecovery,
     salaryBalance,
     liability,
     liabilityPaid,
@@ -252,8 +280,10 @@ export async function ensureSalaryMonth(userId: string, month: string) {
     throw new Error("Salary is not configured for this employee.");
   }
 
-  return prisma.salaryMonth.create({
-    data: {
+  return prisma.salaryMonth.upsert({
+    where: { userId_monthDate: { userId, monthDate } },
+    update: {},
+    create: {
       userId,
       salaryProfileId: profile.id,
       monthDate,

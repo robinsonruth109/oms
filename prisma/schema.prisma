@@ -2340,6 +2340,10 @@ enum SalaryTransactionType {
   FINE
   PARTIAL_SALARY
   FULL_SALARY
+  LOAN_ISSUE
+  LOAN_THIRD_PARTY
+  LOAN_RECOVERY
+  LOAN_REPAYMENT
 }
 
 model SalaryTransaction {

@@ -499,6 +499,7 @@ async function renderPdf(html: string) {
 }
 
 export async function createProbationPacket(profile: EmploymentPdfProfile) {
+  if (!profile.probationRequired) throw new Error("Probation documents are not applicable to direct recruitment.");
   const blocks: DocumentBlock[] = [
     {
       title: "১৫ দিনের প্রাথমিক নিয়োগপত্র",
@@ -534,7 +535,7 @@ export async function createProbationPacket(profile: EmploymentPdfProfile) {
   return renderPdf(await buildHtml(profile, blocks));
 }
 
-export async function createPermanentPacket(profile: EmploymentPdfProfile) {
+export function buildPermanentDocumentBlocks(profile: EmploymentPdfProfile) {
   const joinDate = profile.permanentJoinDate || profile.agreementStartDate;
   if (!joinDate) throw new Error("Joining date is required for permanent appointment.");
   const contractStart = profile.agreementStartDate || joinDate;
@@ -586,7 +587,11 @@ export async function createPermanentPacket(profile: EmploymentPdfProfile) {
     },
   ];
 
-  return renderPdf(await buildHtml(profile, blocks));
+  return blocks;
+}
+
+export async function createPermanentPacket(profile: EmploymentPdfProfile) {
+  return renderPdf(await buildHtml(profile, buildPermanentDocumentBlocks(profile)));
 }
 
 export async function createTerminationLetter(profile: EmploymentPdfProfile) {

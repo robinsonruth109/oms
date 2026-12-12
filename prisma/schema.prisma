@@ -2574,3 +2574,27 @@ model DocumentBranding {
   watermarkType String @default("MIXED") @db.VarChar(10)
   updatedAt DateTime @updatedAt
 }
+
+// Private signature assets; scope is "company" or an existing staff user ID.
+model HrSignatureAsset {
+  id String @id @default(uuid())
+  scope String @db.VarChar(191)
+  role String @db.VarChar(16)
+  signerName String @db.VarChar(191)
+  objectKey String @db.VarChar(255)
+  version String @db.VarChar(36)
+  uploadedByUserId String
+  updatedAt DateTime @updatedAt
+  @@unique([scope, role])
+}
+model HrSignatureIssue {
+  id String @id @default(uuid())
+  staffUserId String
+  packetType String @db.VarChar(16)
+  signaturesJson String @db.Text
+  consentReference String @db.Text
+  pdfSha256 String @db.VarChar(64)
+  issuedByUserId String
+  createdAt DateTime @default(now())
+  @@index([staffUserId, createdAt])
+}

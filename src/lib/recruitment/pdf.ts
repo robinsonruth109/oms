@@ -4,6 +4,7 @@ import path from "path";
 import { formatBangladeshDate } from "@/lib/bangladesh-time";
 import { getRoleDuties } from "./role-duties";
 import { getDocumentBranding, type DocumentBrandingConfig } from "./branding";
+import type { SignatureImages, SignatureRole } from "./signature-types";
 
 export type EmploymentPdfProfile = {
   user: { name: string; username: string; role: string };
@@ -93,29 +94,26 @@ function roleDutiesHtml(role: string) {
   return '<div class="role-duties"><h3>পদভিত্তিক কাজ ও দায়িত্ব (' + escapeHtml(template.label) + ')</h3><ol>' + template.duties.map(item => '<li>' + escapeHtml(item) + '</li>').join("") + '</ol></div>';
 }
 
-function signatures(includeWitness = false) {
-  const labels = includeWitness
-    ? ["কর্মীর স্বাক্ষর", "প্রতিষ্ঠানের অনুমোদিত প্রতিনিধির স্বাক্ষর", "সাক্ষীর স্বাক্ষর"]
-    : ["কর্মীর স্বাক্ষর", "প্রতিষ্ঠানের অনুমোদিত প্রতিনিধির স্বাক্ষর"];
-
-  return `
-    <div class="signatures ${includeWitness ? "three" : "two"}">
-      ${labels
-        .map(
-          (label) => `
-            <div class="signature">
-              <div class="signature-line"></div>
-              <div class="signature-label">${escapeHtml(label)}</div>
-              <div class="signature-detail">নাম: ....................................</div>
-              <div class="signature-detail">তারিখ: ..................................</div>
-            </div>`,
-        )
-        .join("")}
-    </div>
-  `;
+function signatures(profile: EmploymentPdfProfile, includeWitness = false, images: SignatureImages = {}) {
+  const slots: Array<{role:SignatureRole;label:string;name:string}> = [
+    {role:"EMPLOYEE",label:"কর্মীর স্বাক্ষর",name:profile.user.name},
+    {role:"CMO",label:"CMO-এর স্বাক্ষর",name:"Abdullah Al Sabbir"},
+    {role:"PROPRIETOR",label:"প্রোপ্রাইটরের স্বাক্ষর",name:"আবদুল্লাহ আল আজাদ"},
+    ...(includeWitness ? [{role:"WITNESS" as const,label:"সাক্ষীর স্বাক্ষর",name:""}] : []),
+  ];
+  return `<div class="signatures ${includeWitness ? "four" : "three"}">${slots.map(slot=>{
+    const image=images[slot.role];
+    return `<div class="signature">
+      <div class="signature-image">${image ? `<img src="${escapeHtml(image.data)}" alt="Authorized signature image" />` : ""}</div>
+      <div class="signature-line"></div>
+      <div class="signature-label">${escapeHtml(slot.label)}</div>
+      <div class="signature-detail">নাম: ${escapeHtml(image?.name || slot.name || "........................")}</div>
+      <div class="signature-detail">তারিখ: ........................</div>
+    </div>`;
+  }).join("")}</div>`;
 }
 
-function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, branding: DocumentBrandingConfig) {
+function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, branding: DocumentBrandingConfig, images: SignatureImages) {
   return `
     <section class="document-page">
       <header class="office-header">
@@ -141,7 +139,7 @@ function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, brand
         ${block.bodyHtml}
       </main>
 
-      ${signatures(Boolean(block.witness))}
+      ${signatures(profile, Boolean(block.witness), images)}
     </section>
   `;
 }
@@ -164,7 +162,7 @@ function watermarkHtml(branding: DocumentBrandingConfig) {
   const tile = logo + label;
   return '<div class="page-watermark" aria-hidden="true"' + (logo ? ' style="--watermark-logo:url(\'' + escapeHtml(branding.logoData) + '\')"' : "") + '>' + Array.from({length:48},(_,i)=>'<div class="watermark-cell">' + (logo && label && i%2===0 ? logo : logo && label ? label : tile) + '</div>').join("") + '</div>';
 }
-async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[]) {
+async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[], images: SignatureImages = {}) {
   const [fontUri, branding] = await Promise.all([fontDataUri(), getDocumentBranding()]);
   return `<!doctype html>
 <html lang="bn">
@@ -361,13 +359,17 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     .signatures {
       display: grid;
       gap: 8mm;
-      margin: 18mm 5mm 0;
+      margin: 8mm 5mm 0;
       break-inside: avoid;
       page-break-inside: avoid;
     }
 
     .signatures.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .signatures.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .signatures.four { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 5mm; }
+    .signature-image { height: 15mm; display:flex; align-items:center; justify-content:flex-start; }
+    .signature-image img { max-width:100%; max-height:15mm; object-fit:contain; }
+    .signature-detail { overflow-wrap:anywhere; }
 
     .signature-line {
       border-top: 1px solid #cbd5e1;
@@ -388,7 +390,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
 </head>
 <body>
   ${watermarkHtml(branding)}
-  ${blocks.map((block) => documentHtml(profile, block, branding)).join("\n")}
+  ${blocks.map((block) => documentHtml(profile, block, branding, images)).join("\n")}
 </body>
 </html>`;
 }
@@ -542,7 +544,7 @@ async function renderPdf(html: string) {
   });
 }
 
-export async function createProbationPacket(profile: EmploymentPdfProfile) {
+export async function createProbationPacket(profile: EmploymentPdfProfile, images: SignatureImages = {}) {
   if (!profile.probationRequired) throw new Error("Probation documents are not applicable to direct recruitment.");
   const blocks: DocumentBlock[] = [
     {
@@ -576,7 +578,7 @@ export async function createProbationPacket(profile: EmploymentPdfProfile) {
     },
   ];
 
-  return renderPdf(await buildHtml(profile, blocks));
+  return renderPdf(await buildHtml(profile, blocks, images));
 }
 
 function heading(text: string) {
@@ -680,8 +682,8 @@ export function buildPermanentDocumentBlocks(profile: EmploymentPdfProfile) {
   return blocks;
 }
 
-export async function createPermanentPacket(profile: EmploymentPdfProfile) {
-  return renderPdf(await buildHtml(profile, buildPermanentDocumentBlocks(profile)));
+export async function createPermanentPacket(profile: EmploymentPdfProfile, images: SignatureImages = {}) {
+  return renderPdf(await buildHtml(profile, buildPermanentDocumentBlocks(profile), images));
 }
 
 export async function createTerminationLetter(profile: EmploymentPdfProfile) {

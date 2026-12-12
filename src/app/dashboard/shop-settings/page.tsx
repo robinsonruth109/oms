@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import CourierIntegrations from "./courier-integrations";
 import DocumentBrandingSettings from "./document-branding";
+import HrSignatureSettings from "@/components/hr-signature-settings";
 
 type ShopSetting = {
   id: string;
@@ -299,6 +300,7 @@ export default function DashboardShopSettingsPage() {
         {errorMessage && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{errorMessage}</div>}
 
         <DocumentBrandingSettings />
+        <HrSignatureSettings />
         <form onSubmit={handleSubmit} className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 p-5 sm:p-6">

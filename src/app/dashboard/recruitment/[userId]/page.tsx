@@ -7,6 +7,7 @@ import { authOptions } from "@/lib/auth";
 import { formatBangladeshDate, formatBangladeshDateTime, getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { addDaysToBusinessDate, decryptNid } from "@/lib/recruitment";
 import { getRoleDuties } from "@/lib/recruitment/role-duties";
+import HrSignatureSettings from "@/components/hr-signature-settings";
 import { recruitPermanentAction, terminateStaffAction, updateStaffProfileAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -97,6 +98,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
         </div>
       </section>
 
+      <HrSignatureSettings userId={profile.userId} employeeName={profile.user.name} canPermanent={profile.employmentStatus === "PERMANENT"} canProbation={profile.employmentStatus === "PROBATION" && profile.probationRequired} />
       <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
         <div className="border-b p-5"><h2 className="font-bold">HR Audit Timeline</h2><p className="mt-1 text-sm text-slate-500">Every recruitment-stage change is recorded.</p></div>
         <div className="divide-y">{profile.events.map((event) => <div key={event.id} className="grid gap-2 p-4 text-sm sm:grid-cols-[180px_180px_1fr]"><div className="font-semibold text-slate-900">{event.type.replaceAll("_", " ")}</div><div className="text-slate-500">{formatBangladeshDateTime(event.createdAt)}</div><div><p className="text-slate-700">{event.note || "-"}</p><p className="mt-1 text-xs text-slate-500">By {event.createdByUser.name} (@{event.createdByUser.username})</p></div></div>)}{profile.events.length === 0 ? <div className="p-6 text-center text-sm text-slate-500">No events.</div> : null}</div>

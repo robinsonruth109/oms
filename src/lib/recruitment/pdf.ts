@@ -3,6 +3,7 @@ import { readFile } from "fs/promises";
 import path from "path";
 import { formatBangladeshDate } from "@/lib/bangladesh-time";
 import { getRoleDuties } from "./role-duties";
+import { getDocumentBranding, type DocumentBrandingConfig } from "./branding";
 
 export type EmploymentPdfProfile = {
   user: { name: string; username: string; role: string };
@@ -114,12 +115,12 @@ function signatures(includeWitness = false) {
   `;
 }
 
-function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock) {
+function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, branding: DocumentBrandingConfig) {
   return `
     <section class="document-page">
       <header class="office-header">
         <div class="office-brand">
-          <div class="brand-name">Trendy Deals BD</div>
+          ${branding.useLogo && branding.logoData ? `<img class="brand-logo" src="${escapeHtml(branding.logoData)}" alt="Trendy Deals BD" />` : `<div class="brand-name">Trendy Deals BD</div>`}
           <div class="brand-meta proprietor">প্রোপ্রাইটর: আবদুল্লাহ আল আজাদ</div>
           <div class="brand-meta">Phone: 01712969880</div>
           <div class="brand-meta">Authorized by Abdullah Al Sabbir</div>
@@ -154,8 +155,15 @@ async function fontDataUri() {
   return `data:font/ttf;base64,${font.toString("base64")}`;
 }
 
+function watermarkHtml(branding: DocumentBrandingConfig) {
+  if (!branding.watermarkEnabled) return "";
+  const logo = branding.logoData && branding.watermarkType !== "TEXT" ? '<img src="' + escapeHtml(branding.logoData) + '" alt="" />' : "";
+  const label = branding.watermarkType !== "LOGO" || !logo ? '<span>Trendy Deals BD</span>' : "";
+  const tile = logo + label;
+  return '<div class="page-watermark" aria-hidden="true">' + Array.from({length:48},(_,i)=>'<div class="watermark-cell">' + (logo && label && i%2===0 ? logo : logo && label ? label : tile) + '</div>').join("") + '</div>';
+}
 async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[]) {
-  const fontUri = await fontDataUri();
+  const [fontUri, branding] = await Promise.all([fontDataUri(), getDocumentBranding()]);
   return `<!doctype html>
 <html lang="bn">
 <head>
@@ -200,8 +208,15 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
       break-after: page;
       page-break-after: always;
       position: relative;
-      background: white;
+      background: transparent;
+      z-index: 1;
     }
+
+    .page-watermark { position: fixed; inset: 0; z-index: 0; pointer-events: none; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(12, 1fr); opacity: .045; overflow: hidden; }
+    .watermark-cell { display:flex; align-items:center; justify-content:center; transform:rotate(-26deg); gap:2mm; color:#24384d; font: 700 10px Arial,sans-serif; white-space:nowrap; }
+    .watermark-cell img { width: 24mm; height: 10mm; object-fit: contain; }
+    .brand-logo { display:block; max-width: 68mm; max-height: 24mm; width:auto; height:auto; object-fit:contain; object-position:left center; margin-bottom:3mm; }
+    .signatures { background:white; }
 
     .document-page:last-child {
       break-after: auto;
@@ -367,7 +382,8 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
   </style>
 </head>
 <body>
-  ${blocks.map((block) => documentHtml(profile, block)).join("\n")}
+  ${watermarkHtml(branding)}
+  ${blocks.map((block) => documentHtml(profile, block, branding)).join("\n")}
 </body>
 </html>`;
 }

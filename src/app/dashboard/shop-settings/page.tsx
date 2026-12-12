@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 
 import CourierIntegrations from "./courier-integrations";
+import DocumentBrandingSettings from "./document-branding";
 
 type ShopSetting = {
   id: string;
@@ -297,6 +298,7 @@ export default function DashboardShopSettingsPage() {
         {successMessage && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{successMessage}</div>}
         {errorMessage && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">{errorMessage}</div>}
 
+        <DocumentBrandingSettings />
         <form onSubmit={handleSubmit} className="space-y-6">
           <section className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="border-b border-slate-200 p-5 sm:p-6">

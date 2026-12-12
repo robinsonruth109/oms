@@ -97,7 +97,7 @@ function roleDutiesHtml(role: string) {
 function signatures(profile: EmploymentPdfProfile, includeWitness = false, images: SignatureImages = {}) {
   const slots: Array<{role:SignatureRole;label:string;name:string}> = [
     {role:"EMPLOYEE",label:"কর্মীর স্বাক্ষর",name:profile.user.name},
-    {role:"CMO",label:"CMO-এর স্বাক্ষর",name:"Abdullah Al Sabbir"},
+    {role:"CMO",label:"CTO-এর স্বাক্ষর",name:"Abdullah Al Sabbir"},
     {role:"PROPRIETOR",label:"প্রোপ্রাইটরের স্বাক্ষর",name:"আবদুল্লাহ আল আজাদ"},
     ...(includeWitness ? [{role:"WITNESS" as const,label:"সাক্ষীর স্বাক্ষর",name:""}] : []),
   ];
@@ -122,7 +122,7 @@ function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock, brand
           <div class="brand-details">
             <div class="brand-meta proprietor">প্রোপ্রাইটর: আবদুল্লাহ আল আজাদ</div>
             <div class="brand-meta">Phone: 01712969880</div>
-            <div class="brand-meta">Authorized by CMO Abdullah Al Sabbir</div>
+            <div class="brand-meta">Authorized by CTO Abdullah Al Sabbir</div>
           </div>
         </div>
         <div class="document-heading">

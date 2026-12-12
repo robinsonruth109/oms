@@ -76,6 +76,11 @@ export async function GET(request: NextRequest) {
       name: true,
       username: true,
       role: true,
+      status: true,
+      createdAt: true,
+      staffEmploymentProfile: {select:{permanentJoinDate:true,probationStartDate:true,terminationDate:true}},
+      leaveApplications:{where:{status:"APPROVED",startDate:{lt:end},endDate:{gte:start}},select:{paid:true}},
+      salaryAttendanceReviews:{where:{dayDate:{gte:start,lt:end}},select:{paid:true}},
       attendances: {
         where: {
           attendanceDate: {
@@ -101,6 +106,13 @@ export async function GET(request: NextRequest) {
 
   const records = users.map((user) => {
     const attendance = user.attendances[0] || null;
+    const employment=user.staffEmploymentProfile;
+    const joined=getBangladeshDateKey(employment?.permanentJoinDate||employment?.probationStartDate||user.createdAt);
+    const ended=employment?.terminationDate?getBangladeshDateKey(employment.terminationDate):null;
+    const exempt=user.role==="CLEANING_STAFF" && dateKey>="2026-12-01";
+    const eligible=exempt && dateKey<=getBangladeshDateKey() && dateKey>=joined && (ended?dateKey<=ended:user.status);
+    const leave=user.leaveApplications[0], review=user.salaryAttendanceReviews[0];
+    const exemptStatus=eligible?(leave?(leave.paid?"PAID_LEAVE":"UNPAID_LEAVE"):review?(review.paid?"PAID_LEAVE":"ABSENT"):"AUTO_PRESENT"):"NOT_APPLICABLE";
     const attendEvent =
       attendance?.events.find((event) => event.eventType === "ATTEND") || null;
 
@@ -112,7 +124,7 @@ export async function GET(request: NextRequest) {
         username: user.username,
         role: user.role,
       },
-      status: attendance?.status || "ABSENT",
+      status: exempt ? exemptStatus : attendance?.status || "ABSENT",
       lateMinutes: attendance?.lateMinutes || 0,
       attendAt: attendance?.attendAt || null,
       attendAtFormatted: formatBangladeshTime(attendance?.attendAt),
@@ -156,7 +168,7 @@ export async function GET(request: NextRequest) {
     success: true,
     date: dateKey,
     total: records.length,
-    presentCount: records.filter((item) => item.status !== "ABSENT").length,
+    presentCount: records.filter((item) => ["ON_TIME","LATE","AUTO_PRESENT"].includes(item.status)).length,
     absentCount: records.filter((item) => item.status === "ABSENT").length,
     lateCount: records.filter((item) => item.status === "LATE").length,
     violationCount: records.reduce(

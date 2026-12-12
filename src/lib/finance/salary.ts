@@ -59,7 +59,7 @@ export function money(value: unknown) {
 
 // Apply the new policy from December 2026; preserve earlier payroll calculations.
 export const ATTENDANCE_SALARY_START_MONTH = "2026-12";
-export type SalaryDay = { date: string; status: "PRESENT" | "LATE" | "PAID_LEAVE" | "UNPAID_LEAVE" | "ABSENT" | "REVIEW" | "TODAY_PENDING" | "FUTURE" | "NOT_EMPLOYED"; rate: number; earned: number; note: string; approvedLeave: boolean };
+export type SalaryDay = { date: string; status: "PRESENT" | "AUTO_PRESENT" | "LATE" | "PAID_LEAVE" | "UNPAID_LEAVE" | "ABSENT" | "REVIEW" | "TODAY_PENDING" | "FUTURE" | "NOT_EMPLOYED"; rate: number; earned: number; note: string; approvedLeave: boolean };
 export type SalaryAttendance = { days: SalaryDay[]; daysInMonth: number; dailyRate: number; earned: number; absentDeduction: number; pendingAmount: number; pendingDays: number; presentDays: number; paidLeaveDays: number; unpaidLeaveDays: number; unpaidLeaveDeduction: number; absentDays: number };
 export async function getSalaryAttendance(userId: string, month: string, base: unknown, increment: unknown): Promise<SalaryAttendance | undefined> {
   month = normalizeSalaryMonth(month);
@@ -71,13 +71,15 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
   const start = salaryMonthDate(month);
   const end = bangladeshBusinessDateToUtc(nextMonth);
   const today = getBangladeshDateInputValue();
-  const [attendance, reviews, profile, staff, approvedLeaves] = await Promise.all([
+  const [attendance, reviews, profile, staff, approvedLeaves, user] = await Promise.all([
     prisma.attendance.findMany({ where: { userId, attendanceDate: { gte: start, lt: end } }, select: { attendanceDate: true, attendAt: true, status: true } }),
     prisma.salaryAttendanceReview.findMany({ where: { userId, dayDate: { gte: start, lt: end } } }),
     prisma.salaryProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
     prisma.staffEmploymentProfile.findUnique({ where: { userId }, select: { permanentJoinDate: true, terminationDate: true, employmentStatus: true } }),
     prisma.staffLeaveApplication.findMany({ where: { userId, status: "APPROVED", startDate: { lt: end }, endDate: { gte: start } }, select: { startDate: true, endDate: true, paid: true } }),
+    prisma.user.findUnique({where:{id:userId},select:{role:true}}),
   ]);
+  const attendanceExempt = user?.role === "CLEANING_STAFF";
   const joining = staff?.permanentJoinDate ? getBangladeshDateInputValue(staff.permanentJoinDate) : staff ? null : profile ? getBangladeshDateInputValue(profile.createdAt) : null;
   const termination = staff?.terminationDate ? getBangladeshDateInputValue(staff.terminationDate) : null;
   const present = new Map(attendance.map(row => [getBangladeshDateInputValue(row.attendanceDate), row]));
@@ -94,6 +96,9 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
     let status: SalaryDay["status"];
     if (!joining || date < joining || (termination && date > termination)) status="NOT_EMPLOYED";
     else if (date > today) status="FUTURE";
+    else if (attendanceExempt && approvedLeave) { if (approvedLeave.paid) {status="PAID_LEAVE";paidLeaveDays++;} else {status="UNPAID_LEAVE";unpaidLeaveDays++;unpaidLeaveCents+=rateCents;} }
+    else if (attendanceExempt && decision) { if (decision.paid) {status="PAID_LEAVE";paidLeaveDays++;} else {status="ABSENT";absentDays++;absentCents+=rateCents;} }
+    else if (attendanceExempt) { status="AUTO_PRESENT"; presentDays++; }
     else if (record?.attendAt && record.status !== "ABSENT") { status=record.status === "LATE" ? "LATE" : "PRESENT"; presentDays++; }
     else if (approvedLeave?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
     else if (approvedLeave) { status="UNPAID_LEAVE"; unpaidLeaveDays++; unpaidLeaveCents+=rateCents; }
@@ -101,9 +106,9 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
     else if (date === today) status="TODAY_PENDING";
     else if (decision && !decision.paid) { status="ABSENT"; absentDays++; absentCents+=rateCents; }
     else { status="REVIEW"; pendingDays++; pendingCents+=rateCents; }
-    const credited = ["PRESENT","LATE","PAID_LEAVE"].includes(status) ? rateCents : 0;
+    const credited = ["PRESENT","AUTO_PRESENT","LATE","PAID_LEAVE"].includes(status) ? rateCents : 0;
     earnedCents+=credited;
-    days.push({date,status,rate:rateCents/100,earned:credited/100,approvedLeave:Boolean(approvedLeave),note:approvedLeave ? (approvedLeave.paid ? "Approved paid leave" : "Approved non-paid leave") : decision?.note || ""});
+    days.push({date,status,rate:rateCents/100,earned:credited/100,approvedLeave:Boolean(approvedLeave),note:approvedLeave ? (approvedLeave.paid ? "Approved paid leave" : "Approved non-paid leave") : status==="AUTO_PRESENT" ? "Cleaning Staff — attendance exempt; automatic salary credit" : decision?.note || ""});
   }
   return {days,daysInMonth,dailyRate:cents/100/daysInMonth,earned:earnedCents/100,absentDeduction:absentCents/100,pendingAmount:pendingCents/100,pendingDays,presentDays,paidLeaveDays,unpaidLeaveDays,unpaidLeaveDeduction:unpaidLeaveCents/100,absentDays};
 }

@@ -61,6 +61,9 @@ export async function GET() {
   }
 
   const { start, end, dateKey } = getBangladeshDayRange();
+  const actor = await prisma.user.findUnique({where:{id:userId},select:{role:true,status:true}});
+  if(!actor?.status)return NextResponse.json({success:false,message:"Unauthorized"},{status:403});
+  if(actor.role==="CLEANING_STAFF")return NextResponse.json({success:true,date:dateKey,attendance:null,attendanceExempt:true,message:"Attendance is not required for Cleaning Staff."});
 
   const attendance = await prisma.attendance.findFirst({
     where: {

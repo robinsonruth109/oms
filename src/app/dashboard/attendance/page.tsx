@@ -35,6 +35,7 @@ type TodayResponse = {
   date: string;
   attendance: TodayAttendance | null;
   message?: string;
+  attendanceExempt?: boolean;
 };
 
 const actionLabels: Record<string, string> = {
@@ -131,6 +132,7 @@ export default function AttendancePage() {
     };
   }, [attendance, lastEventType]);
 
+  if (data?.attendanceExempt) return <div className="p-6"><h1 className="text-2xl font-bold">Attendance Exempt</h1><p className="mt-3 text-sm text-gray-600">Cleaning Staff do not need to clock in or out. Eligible days receive automatic salary credit.</p></div>;
   if (loading) {
     return (
       <div className="p-6">

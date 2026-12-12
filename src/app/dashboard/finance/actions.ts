@@ -444,7 +444,7 @@ export async function reviewSalaryAttendanceAction(formData: FormData) {
   if (!profile) throw new Error("Salary profile not found.");
   const attendance = await getSalaryAttendance(userId,date.slice(0,7),profile.baseSalary,profile.incrementAmount);
   const day = attendance?.days.find(d=>d.date===date);
-  if (!day || day.approvedLeave || !["REVIEW","ABSENT","PAID_LEAVE","TODAY_PENDING"].includes(day.status)) throw new Error("This day cannot be reviewed.");
+  if (!day || day.approvedLeave || !["REVIEW","ABSENT","PAID_LEAVE","TODAY_PENDING","AUTO_PRESENT"].includes(day.status)) throw new Error("This day cannot be reviewed.");
   const dayDate=bangladeshBusinessDateToUtc(date);
   await prisma.salaryAttendanceReview.upsert({where:{userId_dayDate:{userId,dayDate}},create:{userId,dayDate,paid:decision==="PAID",note,reviewedById:session.user.id},update:{paid:decision==="PAID",note,reviewedById:session.user.id}});
   revalidatePath("/dashboard/finance/salary");

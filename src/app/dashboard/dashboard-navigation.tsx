@@ -76,7 +76,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Overview",
     items: [
       { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, roles: ["ADMIN"] },
-      { href: "/dashboard/attendance", label: "Attendance", icon: ClipboardCheck, roles: [...ALL_ROLES, "CONTENT_EDITOR"] },
+      { href: "/dashboard/attendance", label: "Attendance", icon: ClipboardCheck, roles: [...ALL_ROLES.filter(role=>role!=="CLEANING_STAFF"), "CONTENT_EDITOR"] },
       { href: "/dashboard/leave", label: "Leave Application", icon: CalendarClock, roles: [...ALL_ROLES, "CONTENT_EDITOR"] },
       { href: "/dashboard/attendance/report", label: "Attendance Report", icon: BarChart3, roles: ["ADMIN", "MANAGER"] },
       { href: "/dashboard/attendance/violations", label: "Attendance Violations", icon: AlertTriangle, roles: ["ADMIN"] },

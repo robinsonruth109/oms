@@ -7,11 +7,13 @@ function roleHome(role: string) {
   if (role === "MANAGER") return "/dashboard/all-orders";
   if (role === "NOTE_AGENT") return "/dashboard/orders";
   if (role === "PACKAGING_AGENT") return "/dashboard/ready-to-ship";
-  if (role === "CLEANING_STAFF" || role === "CONTENT_EDITOR") return "/dashboard/attendance";
+  if (role === "CLEANING_STAFF") return "/dashboard/finance/my-salary";
+  if (role === "CONTENT_EDITOR") return "/dashboard/attendance";
   return "/dashboard";
 }
 
 function isAllowed(pathname: string, role: string, userId: string) {
+  if (role === "CLEANING_STAFF" && pathname === "/dashboard/attendance") return false;
   if (pathname === "/dashboard/leave" || pathname.startsWith("/dashboard/leave/")) {
     return ["ADMIN", "MANAGER", "AGENT", "NOTE_AGENT", "PACKAGING_AGENT", "CLEANING_STAFF", "CONTENT_EDITOR"].includes(role);
   }

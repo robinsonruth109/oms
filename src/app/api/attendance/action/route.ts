@@ -222,6 +222,9 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const actor = await prisma.user.findUnique({where:{id:userId},select:{role:true,status:true}});
+  if(!actor?.status) return NextResponse.json({success:false,message:"Unauthorized"},{status:403});
+  if(actor.role==="CLEANING_STAFF") return NextResponse.json({success:false,message:"Cleaning Staff are exempt from attendance punches."},{status:409});
   const body = await request.json().catch(() => null);
   const action = body?.action as AttendanceEventTypeValue | undefined;
 

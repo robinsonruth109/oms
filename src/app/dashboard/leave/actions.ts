@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { bangladeshBusinessDateToUtc, getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { STAFF_ROLES } from "@/lib/recruitment";
+import { deliverHrMail } from "@/lib/hr-email/send";
 
 export type LeaveActionState = { success: boolean; message: string };
 
@@ -74,11 +75,16 @@ export async function reviewLeaveAction(_state: LeaveActionState, form: FormData
         if (overlap) return null;
       }
       const changed = await tx.staffLeaveApplication.updateMany({where:{id,status:"PENDING"},data:{status:approved?"APPROVED":"REJECTED",paid:approved?paid:true,reviewNote:note||null,reviewedById:user.id,reviewedAt:new Date()}});
-      return changed.count === 1 ? leave.userId : null;
+      if (changed.count !== 1) return null;
+      const staff = await tx.staffEmploymentProfile.findUnique({where:{userId:leave.userId},select:{email:true,user:{select:{name:true}}}});
+      const decisionLabel = approved ? (paid ? "Approved — Paid Leave" : "Approved — Non-paid Leave") : "Rejected";
+      const mail = await tx.hrEmailLog.create({data:{eventKey:"leave-review:"+id,eventType:"LEAVE_REVIEW",staffUserId:leave.userId,recipient:staff?.email||null,subject:"Leave application: "+decisionLabel}});
+      return {userId:leave.userId,mailId:mail.id,body:"Dear "+(staff?.user.name||"Employee")+",\n\nYour leave application for "+getBangladeshDateInputValue(leave.startDate)+" to "+getBangladeshDateInputValue(leave.endDate)+" has been "+decisionLabel+".\nPlease check your OMS Leave page for details.\n\nTrendy Deals BD | HR"};
     }, { isolationLevel: "Serializable" });
     if (!result) return { success: false, message: "Application already reviewed or overlaps approved leave." };
-    refresh(result);
-    return { success: true, message: approved ? (paid ? "Approved as paid leave. Salary is protected." : "Approved as non-paid leave. Unworked leave days will not accrue salary.") : "Leave application rejected." };
+    refresh(result.userId);
+    const delivery = await deliverHrMail(result.mailId,result.body).catch(()=>({status:"UNKNOWN",message:"Email status could not be confirmed; check Email Activity."}));
+    return { success: true, message: (approved ? (paid ? "Approved as paid leave. Salary is protected." : "Approved as non-paid leave. Unworked leave days will not accrue salary.") : "Leave application rejected.") + " " + delivery.message };
   } catch (error) {
     console.error("Leave review failed", error);
     return { success: false, message: "Unable to review. Please retry." };

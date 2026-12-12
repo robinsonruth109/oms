@@ -1,8 +1,8 @@
 "use client";
 import {useEffect,useState} from "react";
 import {SIGNATURE_LABELS,type SignatureRole,type SignatureMetadata} from "@/lib/recruitment/signature-types";
-type Props={userId?:string;employeeName?:string;canPermanent?:boolean;canProbation?:boolean};
-export default function HrSignatureSettings({userId,employeeName,canPermanent,canProbation}:Props){
+type Props={userId?:string;employeeName?:string;employeeEmail?:string;canPermanent?:boolean;canProbation?:boolean};
+export default function HrSignatureSettings({userId,employeeName,employeeEmail,canPermanent,canProbation}:Props){
   const [assets,setAssets]=useState<SignatureMetadata[]>([]);
   const [busy,setBusy]=useState(false);
   const [loaded,setLoaded]=useState(false);
@@ -22,13 +22,15 @@ export default function HrSignatureSettings({userId,employeeName,canPermanent,ca
       setAssets(j.assets);setSelected([]);setConfirmed(false);setConsent("");form.reset();setNotice(remove?"Signature removed.":"Private signature saved.");
     }catch(e){setError(e instanceof Error?e.message:"Save failed");}finally{setBusy(false);}
   }
-  async function issue(){
+  async function issue(delivery:"DOWNLOAD"|"EMAIL"="DOWNLOAD"){
+    if(delivery==="EMAIL"&&(!employeeEmail||!window.confirm("Send the confidential HR PDF to "+employeeEmail+"?")))return;
     setBusy(true);setError("");setNotice("");
     try{
-      const r=await fetch("/api/recruitment/"+encodeURIComponent(userId||"")+"/signature-packet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({packet,confirmed,consentReference:consent,selected:assets.filter(a=>selected.includes(a.role)).map(a=>({role:a.role,version:a.version}))})});
+      const r=await fetch("/api/recruitment/"+encodeURIComponent(userId||"")+"/signature-packet",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({packet,confirmed,consentReference:consent,delivery,recipient:employeeEmail,confirmRecipient:delivery==="EMAIL",selected:assets.filter(a=>selected.includes(a.role)).map(a=>({role:a.role,version:a.version}))})});
       if(!r.ok){const j=await r.json();throw new Error(j.message);}
-      const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="hr-signature-copy.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-      setConfirmed(false);setConsent("");setSelected([]);setNotice("Authorized signature-image copy generated and issuance recorded.");
+      if(delivery==="EMAIL"){const j=await r.json();setNotice(j.message||"Email sent.");}
+      else {const url=URL.createObjectURL(await r.blob());const a=document.createElement("a");a.href=url;a.download="hr-signature-copy.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);setNotice("Authorized signature-image copy generated and issuance recorded.");}
+      setConfirmed(false);setConsent("");setSelected([]);
     }catch(e){setError(e instanceof Error?e.message:"Generation failed");}finally{setBusy(false);}
   }
   return <section className="space-y-4 rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
@@ -51,6 +53,7 @@ export default function HrSignatureSettings({userId,employeeName,canPermanent,ca
       <label className="block text-sm">Consent / approval reference<textarea value={consent} onChange={e=>{setConsent(e.target.value);setConfirmed(false);}} maxLength={2000} placeholder="Reference to each selected signer's approval for this packet" rows={2} className="mt-1 w-full rounded-lg border bg-white p-2"/></label>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I have reviewed this packet and have permission from every selected signer to insert their signature image in it.</label>
       <button type="button" disabled={busy||!loaded||!confirmed||!selected.length||!consent.trim()} onClick={()=>void issue()} className="rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{busy?"Processing...":"Download authorized PDF copy"}</button>
+      <div className="flex flex-wrap items-center gap-2"><button type="button" disabled={busy||!loaded||!confirmed||!selected.length||!consent.trim()||!employeeEmail} onClick={()=>void issue("EMAIL")} className="rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">Send to Email</button><span className="text-xs text-slate-600">{employeeEmail||"Save employee email in Employment Details first."}</span></div>
     </div>:null}
     {notice?<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>:null}{error?<p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>:null}
   </section>;

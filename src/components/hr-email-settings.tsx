@@ -1,0 +1,26 @@
+"use client";
+import {useEffect,useState} from "react";
+type State={clientId:string;configured:boolean;senderEmail:string;connected:boolean;leaveNotifications:boolean;redirectUri:string;logs:Array<{id:string;eventType:string;recipient:string|null;subject:string;status:string;error:string|null;createdAt:string}>};
+export default function HrEmailSettings(){
+  const [data,setData]=useState<State|null>(null),[clientId,setClientId]=useState(""),[secret,setSecret]=useState(""),[enabled,setEnabled]=useState(true),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState("");
+  function apply(j:State){setData(j);setClientId(j.clientId);setEnabled(j.leaveNotifications);setSecret("");}
+  useEffect(()=>{fetch("/api/admin/hr-email",{cache:"no-store"}).then(async r=>{const j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);apply(j);const status=new URLSearchParams(window.location.search).get("hrEmail");if(status==="connected")setNotice("Gmail connected.");else if(status)setError("Google connection did not complete: "+status.replaceAll("_"," "));}).catch(e=>setError(e.message||"Unable to load email settings"));},[]);
+  async function action(action:string){
+    setBusy(true);setNotice("");setError("");
+    try{const r=await fetch("/api/admin/hr-email",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,clientId,clientSecret:secret,leaveNotifications:enabled})});const j=await r.json();if(j.logs)apply(j);if(!r.ok||!j.success)throw new Error(j.message||"Email action failed");setNotice(j.message||(action==="disconnect"?"Disconnected from OMS.":"Email settings saved."));}catch(e){setError(e instanceof Error?e.message:"Email action failed");}finally{setBusy(false);}
+  }
+  return <section className="space-y-4 rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
+    <h2 className="text-lg font-bold">HR Email Integration · Gmail</h2>
+    <p className="text-sm text-slate-600">Send HR notifications and authorized PDF attachments using your company Gmail account. OMS requests permission to send email only, not read your inbox.</p>
+    {data?<><div className="rounded-xl border bg-slate-50 p-4"><p className="font-semibold">{data.connected?"Connected: "+data.senderEmail:"Gmail not connected"}</p><p className="mt-1 text-xs text-slate-500">Enable Gmail API and create a Web application OAuth client in <a className="underline" href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud Console</a>. Register this exact authorized redirect URI:</p><code className="mt-2 block break-all text-xs">{data.redirectUri}</code></div>
+    <form onSubmit={e=>{e.preventDefault();void action("save");}} className="space-y-3">
+      <label className="block text-sm font-semibold">Google OAuth Client ID<input value={clientId} onChange={e=>setClientId(e.target.value)} className="mt-1 w-full rounded-xl border p-3" placeholder="...apps.googleusercontent.com" maxLength={255}/></label>
+      <label className="block text-sm font-semibold">Google OAuth Client Secret<input type="password" autoComplete="new-password" value={secret} onChange={e=>setSecret(e.target.value)} className="mt-1 w-full rounded-xl border p-3" placeholder={data.configured?"Saved (leave blank to keep)":"Enter client secret"} maxLength={512}/></label>
+      <label className="flex gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={e=>setEnabled(e.target.checked)}/>Automatically email paid/unpaid leave approvals and rejections</label>
+      <button disabled={busy} className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Save Email Settings</button>
+    </form>
+    <div className="flex flex-wrap gap-2">{data.configured?<a href="/api/admin/hr-email/connect" className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white">{data.connected?"Reconnect Gmail":"Connect Gmail"}</a>:null}{data.connected?<><button disabled={busy} onClick={()=>void action("test")} className="rounded-xl border px-4 py-2 text-sm">Send test to connected email</button><button disabled={busy} onClick={()=>{if(window.confirm("Disconnect Gmail from OMS?"))void action("disconnect");}} className="rounded-xl border px-4 py-2 text-sm text-rose-700">Disconnect</button></>:null}</div>
+    <div className="overflow-x-auto"><h3 className="mb-2 font-semibold">Email Activity · Latest 30</h3><table className="w-full min-w-[500px] text-left text-xs"><thead><tr className="border-b"><th className="p-2">Event / recipient</th><th className="p-2">Status</th><th className="p-2">Date</th></tr></thead><tbody>{data.logs.map(l=><tr key={l.id} className="border-b"><td className="p-2">{l.eventType} · {l.recipient||"No email"}<div className="text-slate-500">{l.subject}</div></td><td className="p-2">{l.status}<div className="text-slate-500">{l.error}</div></td><td className="p-2">{new Date(l.createdAt).toLocaleString("en-GB",{timeZone:"Asia/Dhaka"})}</td></tr>)}</tbody></table>{!data.logs.length?<p className="py-3 text-xs text-slate-500">No email activity yet.</p>:null}</div></>:null}
+    {notice?<p role="status" className="text-sm text-emerald-700">{notice}</p>:null}{error?<p role="alert" className="text-sm text-rose-700">{error}</p>:null}
+  </section>;
+}

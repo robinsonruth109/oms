@@ -9,6 +9,7 @@ import type { Role, StaffEmploymentStatus } from "@prisma/client";
 import { authOptions } from "@/lib/auth";
 import { getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { isValidBangladeshMobile } from "@/lib/phone-normalization";
+import { validHrEmail } from "@/lib/hr-email/address";
 import {
   STAFF_ROLES,
   addDaysToBusinessDate,
@@ -68,6 +69,7 @@ export async function createStaffAction(
   const fatherName = clean(formData.get("fatherName"));
   const address = clean(formData.get("address"));
   const phone = normalizeStaffPhone(clean(formData.get("phone")));
+  const email = clean(formData.get("email"));
   const nid = normalizeNid(clean(formData.get("nidNumber")));
   const roleValue = clean(formData.get("role"));
   const designation = clean(formData.get("designation"));
@@ -87,6 +89,7 @@ export async function createStaffAction(
   }
   if (!isStaffRole(roleValue)) return { success: false, message: "Invalid staff role." };
   if (!isValidBangladeshMobile(phone)) return { success: false, message: "Phone number must be a valid 11-digit Bangladesh mobile number." };
+  if (email && (!validHrEmail(email) || formData.get("confirmEmail") !== "on")) return { success: false, message: "Enter and confirm the employee email address." };
   if (!isValidNid(nid)) return { success: false, message: "NID must contain 10, 13 or 17 English digits." };
   if (!Number.isFinite(baseSalary) || baseSalary <= 0) return { success: false, message: "Basic salary must be greater than zero." };
   if (!Number.isFinite(probationCompensation) || probationCompensation < 0) return { success: false, message: "Probation compensation cannot be negative." };
@@ -126,6 +129,7 @@ export async function createStaffAction(
           fatherName,
           address,
           phone,
+          email: email || null,
           designation,
           ...nidData,
           baseSalary,
@@ -188,6 +192,7 @@ export async function attachExistingStaffAction(
   const fatherName = clean(formData.get("fatherName"));
   const address = clean(formData.get("address"));
   const phone = normalizeStaffPhone(clean(formData.get("phone")));
+  const email = clean(formData.get("email"));
   const nid = normalizeNid(clean(formData.get("nidNumber")));
   const designation = clean(formData.get("designation"));
   const startDate = clean(formData.get("startDate")) || getBangladeshDateInputValue();
@@ -200,6 +205,7 @@ export async function attachExistingStaffAction(
 
   if (!userId || !fatherName || !address || !designation) return { success: false, message: "All required fields must be completed." };
   if (!isValidBangladeshMobile(phone)) return { success: false, message: "Phone number must be a valid 11-digit Bangladesh mobile number." };
+  if (email && (!validHrEmail(email) || formData.get("confirmEmail") !== "on")) return { success: false, message: "Enter and confirm the employee email address." };
   if (!isValidNid(nid)) return { success: false, message: "NID must contain 10, 13 or 17 English digits." };
   if (!Number.isFinite(baseSalary) || baseSalary <= 0) return { success: false, message: "Basic salary must be greater than zero." };
   if (!validateTime(dutyStartTime) || !validateTime(workOffDeadline)) return { success: false, message: "Duty / Work Off time is invalid." };
@@ -230,6 +236,7 @@ export async function attachExistingStaffAction(
           fatherName,
           address,
           phone,
+          email: email || null,
           designation,
           ...nidData,
           baseSalary,
@@ -281,6 +288,7 @@ export async function updateStaffProfileAction(formData: FormData) {
   const fatherName = clean(formData.get("fatherName"));
   const address = clean(formData.get("address"));
   const phone = normalizeStaffPhone(clean(formData.get("phone")));
+  const email = clean(formData.get("email"));
   const designation = clean(formData.get("designation"));
   const dutyStartTime = clean(formData.get("dutyStartTime"));
   const workOffDeadline = clean(formData.get("workOffDeadline"));
@@ -291,9 +299,12 @@ export async function updateStaffProfileAction(formData: FormData) {
   if (!userId || !fatherName || !address || !designation || !isValidBangladeshMobile(phone) || !validateTime(dutyStartTime) || !validateTime(workOffDeadline) || !Number.isFinite(baseSalary) || baseSalary <= 0) return;
 
   const { prisma } = await import("@/lib/prisma");
+  const existing = await prisma.staffEmploymentProfile.findUnique({where:{userId},select:{email:true}});
+  if (!existing) return;
+  if (formData.has("email") && email !== (existing.email || "") && email && (!validHrEmail(email) || formData.get("confirmEmail") !== "on")) return;
   const profile = await prisma.staffEmploymentProfile.update({
     where: { userId },
-    data: { fatherName, address, phone, designation, dutyStartTime, workOffDeadline, baseSalary, probationCompensation, earlyExitSettlementLimit },
+    data: { fatherName, address, phone, ...(formData.has("email")?{email:email||null}:{}), designation, dutyStartTime, workOffDeadline, baseSalary, probationCompensation, earlyExitSettlementLimit },
   });
 
   await prisma.salaryProfile.upsert({

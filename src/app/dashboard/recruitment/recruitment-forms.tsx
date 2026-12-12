@@ -36,6 +36,7 @@ function CommonEmploymentFields({ today, probationRequired, role }: { today: str
     <>
       <label><span className={labelClass}>Father&apos;s Name</span><input name="fatherName" required className={inputClass} placeholder="Father's full name" /></label>
       <label><span className={labelClass}>Phone Number</span><input name="phone" required inputMode="numeric" className={inputClass} placeholder="01XXXXXXXXX" /></label>
+      <label><span className={labelClass}>Employee Email (optional)</span><input type="email" name="email" maxLength={254} className={inputClass} placeholder="employee@example.com" /><span className="mt-2 flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" name="confirmEmail" />I verified this is the employee’s email address.</span></label>
       <label><span className={labelClass}>NID Number</span><input name="nidNumber" required inputMode="numeric" className={inputClass} placeholder="10 / 13 / 17 digits" /></label>
       <label><span className={labelClass}>Designation</span><input key={role} name="designation" required defaultValue={getRoleDuties(role)?.designation || ""} className={inputClass} placeholder="Enter designation" /></label>
       <label><span className={labelClass}>Basic Salary (Tk)</span><input name="baseSalary" required type="number" min="1" step="0.01" className={inputClass} /></label>

@@ -2397,6 +2397,7 @@ model StaffEmploymentProfile {
   fatherName String
   address String @db.Text
   phone String
+  email String? @db.VarChar(254)
   designation String
 
   nidEncrypted String @db.Text
@@ -2597,4 +2598,32 @@ model HrSignatureIssue {
   issuedByUserId String
   createdAt DateTime @default(now())
   @@index([staffUserId, createdAt])
+}
+
+model HrEmailConfig {
+  id String @id @default("default")
+  clientId String? @db.VarChar(255)
+  clientSecretEncrypted String? @db.Text
+  clientSecretIv String?
+  clientSecretTag String?
+  senderEmail String? @db.VarChar(254)
+  refreshEncrypted String? @db.Text
+  refreshIv String?
+  refreshTag String?
+  leaveNotifications Boolean @default(true)
+  updatedAt DateTime @updatedAt
+}
+model HrEmailLog {
+  id String @id @default(uuid())
+  eventKey String @unique @db.VarChar(191)
+  eventType String @db.VarChar(32)
+  staffUserId String?
+  recipient String? @db.VarChar(254)
+  subject String @db.VarChar(191)
+  status String @default("PENDING") @db.VarChar(24)
+  providerId String?
+  error String? @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([createdAt])
 }

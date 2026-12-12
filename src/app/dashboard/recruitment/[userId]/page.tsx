@@ -62,6 +62,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
           <input type="hidden" name="userId" value={profile.userId} />
           <label><span className={labelClass}>Father&apos;s Name</span><input name="fatherName" required defaultValue={profile.fatherName} className={inputClass} /></label>
           <label><span className={labelClass}>Phone</span><input name="phone" required defaultValue={profile.phone} className={inputClass} /></label>
+          <label><span className={labelClass}>Employee Email</span><input name="email" type="email" maxLength={254} defaultValue={profile.email || ""} className={inputClass} /><span className="mt-2 flex gap-2 text-xs text-slate-600"><input name="confirmEmail" type="checkbox"/>Confirm this address when adding or changing it.</span></label>
           <label><span className={labelClass}>Designation</span><input name="designation" required defaultValue={profile.designation} className={inputClass} /></label>
           <label><span className={labelClass}>Basic Salary</span><input name="baseSalary" type="number" min="1" step="0.01" required defaultValue={Number(profile.baseSalary)} className={inputClass} /></label>
           {profile.probationRequired ? <label><span className={labelClass}>15-day Compensation</span><input name="probationCompensation" type="number" min="0" step="0.01" defaultValue={Number(profile.probationCompensation)} className={inputClass} /></label> : null}
@@ -98,7 +99,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
         </div>
       </section>
 
-      <HrSignatureSettings userId={profile.userId} employeeName={profile.user.name} canPermanent={profile.employmentStatus === "PERMANENT"} canProbation={profile.employmentStatus === "PROBATION" && profile.probationRequired} />
+      <HrSignatureSettings userId={profile.userId} employeeName={profile.user.name} employeeEmail={profile.email || ""} canPermanent={profile.employmentStatus === "PERMANENT"} canProbation={profile.employmentStatus === "PROBATION" && profile.probationRequired} />
       <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
         <div className="border-b p-5"><h2 className="font-bold">HR Audit Timeline</h2><p className="mt-1 text-sm text-slate-500">Every recruitment-stage change is recorded.</p></div>
         <div className="divide-y">{profile.events.map((event) => <div key={event.id} className="grid gap-2 p-4 text-sm sm:grid-cols-[180px_180px_1fr]"><div className="font-semibold text-slate-900">{event.type.replaceAll("_", " ")}</div><div className="text-slate-500">{formatBangladeshDateTime(event.createdAt)}</div><div><p className="text-slate-700">{event.note || "-"}</p><p className="mt-1 text-xs text-slate-500">By {event.createdByUser.name} (@{event.createdByUser.username})</p></div></div>)}{profile.events.length === 0 ? <div className="p-6 text-center text-sm text-slate-500">No events.</div> : null}</div>

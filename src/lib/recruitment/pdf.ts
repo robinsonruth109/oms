@@ -94,8 +94,8 @@ function roleDutiesHtml(role: string) {
 
 function signatures(includeWitness = false) {
   const labels = includeWitness
-    ? ["কর্মীর স্বাক্ষর", "কোম্পানির পক্ষে", "সাক্ষী"]
-    : ["কর্মীর স্বাক্ষর", "কোম্পানির পক্ষে"];
+    ? ["কর্মীর স্বাক্ষর", "প্রতিষ্ঠানের অনুমোদিত প্রতিনিধির স্বাক্ষর", "সাক্ষীর স্বাক্ষর"]
+    : ["কর্মীর স্বাক্ষর", "প্রতিষ্ঠানের অনুমোদিত প্রতিনিধির স্বাক্ষর"];
 
   return `
     <div class="signatures ${includeWitness ? "three" : "two"}">
@@ -105,6 +105,8 @@ function signatures(includeWitness = false) {
             <div class="signature">
               <div class="signature-line"></div>
               <div class="signature-label">${escapeHtml(label)}</div>
+              <div class="signature-detail">নাম: ....................................</div>
+              <div class="signature-detail">তারিখ: ..................................</div>
             </div>`,
         )
         .join("")}
@@ -118,8 +120,9 @@ function documentHtml(profile: EmploymentPdfProfile, block: DocumentBlock) {
       <header class="office-header">
         <div class="office-brand">
           <div class="brand-name">Trendy Deals BD</div>
-          <div class="brand-meta">01712969880</div>
-          <div class="brand-meta">Auth by Abdullah al sabbir</div>
+          <div class="brand-meta proprietor">প্রোপ্রাইটর: আবদুল্লাহ আল আজাদ</div>
+          <div class="brand-meta">Phone: 01712969880</div>
+          <div class="brand-meta">Authorized by Abdullah Al Sabbir</div>
         </div>
         <div class="document-heading">
           <div class="document-title">${escapeHtml(block.title)}</div>
@@ -169,7 +172,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
 
     @page {
       size: A4 portrait;
-      margin: 0;
+      margin: 13mm 13mm 17mm;
     }
 
     * { box-sizing: border-box; }
@@ -192,9 +195,8 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     }
 
     .document-page {
-      width: 210mm;
-      min-height: 297mm;
-      padding: 11mm 10mm 13mm 10mm;
+      width: auto;
+      padding: 0;
       break-after: page;
       page-break-after: always;
       position: relative;
@@ -210,7 +212,8 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      gap: 12mm;
+      gap: 8mm;
+      break-inside: avoid;
     }
 
     .office-brand {
@@ -219,9 +222,10 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
 
     .brand-name {
       font-family: Arial, Helvetica, sans-serif;
-      font-size: 26px;
-      line-height: 1.1;
-      font-weight: 500;
+      font-size: 29px;
+      line-height: 1.12;
+      font-weight: 700;
+      color: #17283c;
       letter-spacing: .1px;
     }
 
@@ -232,6 +236,8 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
       line-height: 1.55;
       margin-top: 2px;
     }
+
+    .brand-meta.proprietor { font-family: "Noto Sans Bengali Local", sans-serif; font-weight: 600; color: #17283c; }
 
     .document-heading {
       flex: 1 1 55%;
@@ -258,15 +264,22 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     .header-rule,
     .identity-rule {
       height: 1px;
-      background: #cbd5e1;
+      background: #aab9c6;
     }
 
     .header-rule {
-      margin: 6mm 0 4mm;
+      margin: 5mm 0 4mm;
+      height: 2px;
+      background: #253b52;
     }
 
     .identity {
-      margin: 0 5mm;
+      margin: 0;
+      padding: 3mm 4mm;
+      border: 1px solid #d6dee6;
+      background: #f6f8fa;
+      border-radius: 2mm;
+      break-inside: avoid;
     }
 
     .identity-row {
@@ -294,7 +307,7 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     }
 
     .document-body {
-      margin: 0 5mm;
+      margin: 0;
       font-size: 13px;
       line-height: 1.68;
       color: #111827;
@@ -311,12 +324,19 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
     .role-duties h3 { font-size: 13px; margin: 0 0 1mm; }
     .role-duties ol { padding-inline-start: 6mm; margin: 0; font-size: 12px; line-height: 1.52; }
     .role-duties li { margin-bottom: 1mm; }
-    .document-page:has(.role-duties) .document-body p { margin-bottom: 2.5mm; font-size: 12px; line-height: 1.55; }
+    .document-page:has(.role-duties) .document-body p { margin-bottom: 3mm; font-size: 13px; line-height: 1.65; }
     .document-page:has(.role-duties) .signatures { margin-top: 9mm; }
 
-    .clauses p {
-      margin-bottom: 3.5mm;
-    }
+    .clauses p { margin-bottom: 3.5mm; }
+    .document-body h3 { color: #17283c; font-size: 14px; margin: 4mm 0 2mm; break-after: avoid; }
+    .document-body .term { margin-bottom: 3mm; break-inside: avoid; }
+    .term h3 { margin: 0 0 1mm; font-size: 13px; }
+    .term p { margin: 0 0 2mm; }
+    .signature-detail { font-size: 10px; margin-top: 2mm; color: #374151; }
+    .document-body .subject { border-left: 3px solid #253b52; padding: 2mm 3mm; background: #f6f8fa; font-weight: 700; margin: 3mm 0 4mm; }
+    .document-body .terms-table { width:100%; border-collapse:collapse; margin: 3mm 0 4mm; break-inside:avoid; font-size:12px; }
+    .terms-table td { border:1px solid #d6dee6; padding:2mm 3mm; vertical-align:top; overflow-wrap:anywhere; }
+    .terms-table td:first-child { background:#f6f8fa; width:36%; font-weight:600; }
 
     .signatures {
       display: grid;
@@ -488,7 +508,10 @@ async function renderPdf(html: string) {
         format: "A4",
         printBackground: true,
         preferCSSPageSize: true,
-        margin: { top: "0mm", right: "0mm", bottom: "0mm", left: "0mm" },
+        margin: { top: "13mm", right: "13mm", bottom: "17mm", left: "13mm" },
+        displayHeaderFooter: true,
+        headerTemplate: "<span></span>",
+        footerTemplate: '<div style="width:100%;margin:0 13mm;border-top:1px solid #d6dee6;padding-top:5px;font:9px Arial;color:#526478;display:flex;justify-content:space-between"><span>Trendy Deals BD | HR Documents</span><span>Page <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>',
       });
     } finally {
       if (page && !page.isClosed()) {
@@ -535,58 +558,99 @@ export async function createProbationPacket(profile: EmploymentPdfProfile) {
   return renderPdf(await buildHtml(profile, blocks));
 }
 
+function heading(text: string) {
+  return '<h3>' + escapeHtml(text) + '</h3>';
+}
+function subject(text: string) {
+  return '<p class="subject">' + escapeHtml(text) + '</p>';
+}
+function termsTable(rows: string[][]) {
+  return '<table class="terms-table"><tbody>' + rows.map(([label,value]) => '<tr><td>' + escapeHtml(label) + '</td><td>' + escapeHtml(value) + '</td></tr>').join("") + '</tbody></table>';
+}
+function numberedTerms(items: Array<[string,string]>) {
+  const digits = "০১২৩৪৫৬৭৮৯";
+  return items.map(([title,body],i) => '<div class="term"><h3>' + escapeHtml(String(i+1).replace(/\d/g,d=>digits[Number(d)]) + '। ' + title) + '</h3>' + paragraph(body) + '</div>').join("");
+}
 export function buildPermanentDocumentBlocks(profile: EmploymentPdfProfile) {
   const joinDate = profile.permanentJoinDate || profile.agreementStartDate;
   if (!joinDate) throw new Error("Joining date is required for permanent appointment.");
   const contractStart = profile.agreementStartDate || joinDate;
-  const contractEnd = profile.agreementEndDate || joinDate;
-
+  const contractEnd = profile.agreementEndDate;
+  if (!contractEnd) throw new Error("Agreement end date is required.");
+  const join = formatBangladeshDate(joinDate);
+  const begin = formatBangladeshDate(contractStart);
+  const finish = formatBangladeshDate(contractEnd);
+  const salary = money(profile.baseSalary);
+  const workHours = `নির্ধারিত Duty Start ${profile.dutyStartTime}; OMS Work Off রেকর্ডের সময়সীমা ${profile.workOffDeadline}। প্রকৃত কর্মঘণ্টা, বিরতি, সাপ্তাহিক ছুটি ও অতিরিক্ত কাজ প্রযোজ্য আইন এবং অনুমোদিত রোস্টার অনুযায়ী হবে। Work Off সময়সীমা নিজে থেকে অতিরিক্ত কাজের নির্দেশ নয়।`;
+  const payroll = "মজুরি হিসাব সংশ্লিষ্ট ক্যালেন্ডার মাসে হবে এবং পরবর্তী মাসে প্রযোজ্য আইন নির্ধারিত সময়সীমার মধ্যে পরিশোধ করা হবে। উপস্থিতি, অনুমোদিত সশুল্ক ছুটি এবং অন্যান্য প্রাপ্য সুবিধা বেতন বিবরণীতে প্রতিফলিত হবে। অগ্রিম, ঋণ, আংশিক পরিশোধ ও আইনসম্মত কর্তন আলাদাভাবে নথিভুক্ত থাকবে।";
+  const leave = "OMS-এ ছুটির আবেদন করতে হবে; জরুরি পরিস্থিতিতে যত দ্রুত সম্ভব কর্তৃপক্ষকে জানাতে হবে। অনুমোদিত Paid Leave-এর বেতন সংরক্ষিত থাকবে। Non-paid Leave কেবল আইন বা চুক্তির অধীনে সশুল্ক ছুটির অধিকার ক্ষুণ্ণ না করে অনুমোদন করা যাবে।";
+  const duties = roleDutiesHtml(profile.user.role);
   const blocks: DocumentBlock[] = [
     {
       title: "যোগদানপত্র",
-      subtitle: formatBangladeshDate(joinDate),
-      bodyHtml: [
-        `আমি, ${profile.user.name}, Trendy Deals BD-এ ${profile.designation} পদে ${formatBangladeshDate(joinDate)} তারিখে যোগদান করছি। প্রতিষ্ঠানের বৈধ নীতিমালা, দায়িত্ব, উপস্থিতি, তথ্য-নিরাপত্তা ও গোপনীয়তার শর্তসমূহ মেনে দায়িত্ব পালনের অঙ্গীকার করছি।`,
-        `আমার নির্ধারিত মূল বেতন ${money(profile.baseSalary)}। বেতন, ভাতা, ছুটি, কর্মঘণ্টা ও অন্যান্য চাকরির শর্ত প্রযোজ্য আইন এবং লিখিত কোম্পানি নীতিমালা অনুযায়ী পরিচালিত হবে।`,
-        "আমি আমার নামে প্রদত্ত OMS/অফিস অ্যাকাউন্ট কেবল নিজের দায়িত্ব পালনের জন্য ব্যবহার করব এবং পাসওয়ার্ড বা অ্যাক্সেস অন্য কারও সঙ্গে শেয়ার করব না।",
-      ]
-        .map(paragraph)
-        .join("") + roleDutiesHtml(profile.user.role),
+      subtitle: join,
+      bodyHtml: paragraph("বরাবর: প্রোপ্রাইটর / অনুমোদিত প্রতিনিধি, Trendy Deals BD।") +
+        subject("বিষয়: " + profile.designation + " পদে যোগদান ও দায়িত্ব গ্রহণ।") +
+        paragraph(`মহোদয়, আমি ${profile.user.name}, প্রতিষ্ঠান কর্তৃক প্রদত্ত নিয়োগের শর্তাবলি বুঝে ${join} তারিখে ${profile.designation} পদে যোগদান করছি। আমার যোগদানের তথ্য, পরিচয় ও যোগাযোগের বিবরণ উপরে প্রদান করা হয়েছে।`) +
+        termsTable([["যোগদানের কার্যকর তারিখ",join],["পদবি",profile.designation],["নির্ধারিত মাসিক মূল বেতন",salary],["Duty Start",profile.dutyStartTime],["OMS Work Off Deadline",profile.workOffDeadline]]) +
+        heading("দায়িত্ব গ্রহণ ও কর্মীর অঙ্গীকার") +
+        [
+          "আমি অর্পিত কাজ যথাসময়ে, সততা ও পেশাদারিত্বের সঙ্গে সম্পন্ন করব এবং কাজের অগ্রগতি ও সমস্যার বিষয়ে সংশ্লিষ্ট কর্তৃপক্ষকে অবহিত করব।",
+          "আমি প্রতিষ্ঠানের বৈধ কর্মনীতি, উপস্থিতি, অনুমোদিত বিরতি, তথ্য-নিরাপত্তা ও অফিসের সম্পদ ব্যবহারের নিয়ম মেনে চলব।",
+          "আমি নিজের নামে বরাদ্দ OMS অ্যাকাউন্ট ব্যবহার করব, অন্যকে পাসওয়ার্ড দেব না এবং কোনো ভুল, তথ্য ফাঁস বা নিরাপত্তা সমস্যা হলে দ্রুত জানাব।",
+          "প্রদত্ত ব্যক্তিগত তথ্য যথাসম্ভব সঠিক; পরিবর্তন হলে HR-কে জানাব। নিয়োগপত্র ও চুক্তির একটি কপি গ্রহণ করব এবং অস্পষ্ট শর্ত সম্পর্কে ব্যাখ্যা চাইতে পারব।"
+        ].map(paragraph).join("") + duties +
+        paragraph("অনুগ্রহ করে আমার যোগদান গ্রহণ করে প্রয়োজনীয় দায়িত্ব, প্রশিক্ষণ ও অনুমোদিত কর্ম-অ্যাক্সেস প্রদান করবেন।"),
     },
     {
       title: "দীর্ঘমেয়াদি নিয়োগপত্র",
-      subtitle: `${formatBangladeshDate(contractStart)} থেকে কার্যকর`,
-      bodyHtml: [
-        profile.probationRequired
-          ? `Trendy Deals BD-এ আপনার ১৫ দিনের প্রাথমিক মূল্যায়ন সন্তোষজনক হওয়ায় আপনাকে ${profile.designation} পদে দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${formatBangladeshDate(joinDate)}।`
-          : `Trendy Deals BD-এ আপনাকে ${profile.designation} পদে সরাসরি দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${formatBangladeshDate(joinDate)}।`,
-        `মূল বেতন: ${money(profile.baseSalary)}। পারফরম্যান্স, দায়িত্ব, ব্যবসায়িক প্রয়োজন ও পারস্পরিক লিখিত সমঝোতার ভিত্তিতে কোম্পানি বেতন বৃদ্ধি বা পুনর্নির্ধারণের প্রস্তাব দিতে পারে; কোনো পরিবর্তন প্রযোজ্য আইন ও লিখিত নোটিশের সঙ্গে সামঞ্জস্য রেখে কার্যকর হবে।`,
-        `কর্মীকে নিজের প্রধান দায়িত্বের পাশাপাশি অফিসের যুক্তিসঙ্গত ও বৈধ প্রয়োজন অনুযায়ী সংশ্লিষ্ট কাজে অংশ নিতে হবে। কর্মঘণ্টা, বিরতি, ছুটি ও অতিরিক্ত কাজ প্রযোজ্য আইন ও প্রকাশিত রোস্টার অনুসারে হবে। OMS-এ Work Off সাধারণত ${profile.workOffDeadline} এর মধ্যে সম্পন্ন করতে হবে।`,
-        "গ্রাহক, পণ্য, সোর্সিং, মূল্য, সরবরাহকারী, বিজ্ঞাপন, সফটওয়্যার, রিপোর্ট, ব্যবসায়িক পরিকল্পনা ও অন্য সব গোপনীয় তথ্য চাকরির সময় এবং চাকরি শেষ হওয়ার পরও অনুমতি ছাড়া ব্যবহার বা প্রকাশ করা যাবে না।",
-        "চাকরি সমাপ্তি, পদত্যাগ, শৃঙ্খলামূলক ব্যবস্থা, বেতন কর্তন বা পাওনা নিষ্পত্তির ক্ষেত্রে প্রযোজ্য আইন ও কোম্পানির অনুমোদিত নীতিমালা অনুসরণ করা হবে।",
-      ]
-        .map(paragraph)
-        .join("") + roleDutiesHtml(profile.user.role),
+      subtitle: begin + " থেকে কার্যকর",
+      bodyHtml: paragraph("প্রিয় " + profile.user.name + ",") +
+        subject("বিষয়: " + profile.designation + " পদে নিয়োগ ও চাকরির শর্তাবলি।") +
+        paragraph(profile.probationRequired
+          ? `Trendy Deals BD-এ আপনার ১৫ দিনের প্রাথমিক মূল্যায়ন সন্তোষজনক হওয়ায় আপনাকে ${profile.designation} পদে দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${join}।`
+          : `Trendy Deals BD-এ আপনাকে ${profile.designation} পদে সরাসরি দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${join}।`) +
+        termsTable([["নিয়োগকারী প্রতিষ্ঠান","Trendy Deals BD"],["পদ ও বিভাগ",profile.designation],["যোগদান",join],["চুক্তির নির্ধারিত মেয়াদ",begin+" – "+finish],["মাসিক মূল বেতন",salary],["Duty Start / Work Off",profile.dutyStartTime+" / "+profile.workOffDeadline],["সান্ধ্য বিরতি",String(profile.eveningBreakMinutes)+" মিনিট; প্রযোজ্য অন্যান্য বিরতি বহাল"]]) +
+        numberedTerms([
+          ["পদ, রিপোর্টিং ও কাজের পরিধি","কর্মী নির্ধারিত পদে কাজ করবেন এবং মনোনীত তত্ত্বাবধায়কের নির্দেশনা অনুসরণ করবেন। নিজ দায়িত্বের সঙ্গে সম্পর্কিত যুক্তিসঙ্গত ও বৈধ কাজে সহযোগিতা করবেন। পদের মৌলিক পরিবর্তন লিখিতভাবে জানানো হবে।"],
+          ["বেতন, সুবিধা ও পরিশোধ",`নির্ধারিত মাসিক মূল বেতন ${salary}। প্রযোজ্য ভাতা, অতিরিক্ত কাজের পারিশ্রমিক ও অন্যান্য আইনগত পাওনা বহাল থাকবে। ${payroll}`],
+          ["কর্মঘণ্টা ও উপস্থিতি",workHours+" কর্মী নিজে হাজিরা ও Work Off রেকর্ড করবেন; রেকর্ডে ভুল হলে যথাযথ প্রমাণসহ সংশোধনের আবেদন করতে পারবেন।"],
+          ["ছুটি ও অনুপস্থিতি",leave],
+          ["কাজের মান ও পেশাগত আচরণ","গ্রাহক, সহকর্মী ও ব্যবসায়িক অংশীদারদের প্রতি সম্মানজনক আচরণ করতে হবে। কাজের নির্ভুলতা, সময়সীমা, নিরাপত্তা ও মান বজায় রাখতে হবে। সমস্যা হলে দ্রুত রিপোর্ট করতে হবে।"],
+          ["গোপনীয়তা ও অফিস সম্পদ","গ্রাহকের তথ্য, পণ্যের সোর্স, মূল্য, কনটেন্ট, সফটওয়্যার ও ব্যবসায়িক রেকর্ড কেবল অনুমোদিত কাজে ব্যবহার করা যাবে। ডিভাইস, নথি ও লগইন নিরাপদ রাখতে হবে।"],
+          ["পর্যালোচনা ও চাকরির পরিবর্তন","পারফরম্যান্স ও দায়িত্বের ভিত্তিতে বেতন বা পদ পরিবর্তনের প্রস্তাব লিখিতভাবে দেওয়া যেতে পারে। পদত্যাগ, চাকরি সমাপ্তি, নোটিশ ও চূড়ান্ত পাওনা প্রযোজ্য আইন অনুযায়ী নিষ্পত্তি হবে।"]
+        ]) + duties + heading("গ্রহণ ও সম্মতি") +
+        paragraph("কর্মী নিয়োগের শর্তাবলি পড়ে ও বুঝে গ্রহণ করবেন। আইনগত অধিকার অক্ষুণ্ণ থাকবে। উভয় পক্ষ স্বাক্ষর করে একটি করে কপি সংরক্ষণ করবেন।"),
     },
     {
-      title: "৬ মাসের কর্মসংস্থান ও গোপনীয়তা চুক্তি",
-      subtitle: `${formatBangladeshDate(contractStart)} - ${formatBangladeshDate(contractEnd)}`,
+      title: "৬ মাসের কর্মসংস্থান ও গোপনীয়তা চুক্তিপত্র",
+      subtitle: begin + " – " + finish,
       witness: true,
-      bodyHtml: clauses([
-        `১. এই চুক্তির কার্যকাল ${formatBangladeshDate(contractStart)} থেকে ${formatBangladeshDate(contractEnd)} পর্যন্ত ৬ মাস। এই সময় উভয় পক্ষ সৎ বিশ্বাসে কর্মসম্পর্ক বজায় রাখবে।`,
-        "২. কর্মী তার নির্ধারিত পদ ও সংশ্লিষ্ট দায়িত্ব যথাযথভাবে পালন করবেন এবং অফিসের যুক্তিসঙ্গত ও বৈধ প্রয়োজনে সংশ্লিষ্ট কাজে সহযোগিতা করবেন।",
-        "৩. কর্মঘণ্টা, বিরতি, ছুটি, অতিরিক্ত কাজ, হাজিরা ও Work Off প্রযোজ্য আইন, অফিস রোস্টার ও OMS Attendance নীতিমালা অনুযায়ী হবে।",
-        "৪. গ্রাহক তথ্য, পণ্য তথ্য, সোর্সিং, সরবরাহকারী, ক্রয়মূল্য, স্টক, অর্ডার, কুরিয়ার, বিজ্ঞাপন, রিপোর্ট, সফটওয়্যার, পাসওয়ার্ড ও ব্যবসায়িক কৌশল কঠোরভাবে গোপন রাখতে হবে।",
-        "৫. চাকরি চলাকালে বা চাকরি শেষ হওয়ার পরে গোপনীয় তথ্য কপি, নিজের ব্যবসায় ব্যবহার, তৃতীয় পক্ষকে দেওয়া, বিক্রি বা প্রকাশ করা যাবে না; আইনগতভাবে গোপনীয় থাকা পর্যন্ত এই বাধ্যবাধকতা বহাল থাকবে।",
-        "৬. কর্মী কোম্পানির ডিভাইস, নথি, আইডি, লগইন, কাস্টমার ডেটা ও অন্যান্য সম্পদ চাকরি শেষের সময় ফেরত/হস্তান্তর করবেন।",
-        `৭. কর্মী ৬ মাস পূর্ণ হওয়ার আগে চাকরি ছাড়তে চাইলে প্রযোজ্য নোটিশ, প্রকৃত ও নথিভুক্ত প্রশিক্ষণ/প্রতিস্থাপন ব্যয় বা আইনসম্মত অন্যান্য সমন্বয়ের ভিত্তিতে কোম্পানি সর্বোচ্চ ${money(profile.earlyExitSettlementLimit)} পর্যন্ত দাবি বিবেচনা করতে পারে। এটি স্বয়ংক্রিয় জরিমানা নয়; প্রযোজ্য আইন, প্রকৃত ক্ষতি/ব্যয় ও ন্যায়সংগত প্রক্রিয়া সাপেক্ষে হবে এবং কোম্পানি সম্পূর্ণ বা আংশিকভাবে মওকুফ করতে পারবে।`,
-        "৮. কোম্পানি প্রয়োজনবোধে বেতন, দায়িত্ব বা পদ পরিবর্তনের প্রস্তাব দিতে পারে; তা লিখিতভাবে জানাতে হবে এবং প্রযোজ্য আইন ও পারস্পরিক চুক্তির সঙ্গে সামঞ্জস্যপূর্ণ হতে হবে।",
-        "৯. অসদাচরণ, অনুপস্থিতি, দেরি, বিরতি অতিক্রম বা নীতি ভঙ্গের জন্য ব্যবস্থা নেওয়া যেতে পারে; তবে কোনো আর্থিক কর্তন বা চাকরি সমাপ্তি আইন ও যথাযথ প্রক্রিয়া অনুসারে হবে।",
-        "১০. কোনো ধারা প্রযোজ্য আইনের সঙ্গে অসামঞ্জস্যপূর্ণ হলে আইন অগ্রাধিকার পাবে এবং বাকি ধারাসমূহ কার্যকর থাকবে।",
-      ]),
+      bodyHtml: paragraph(`এই চুক্তি Trendy Deals BD, প্রোপ্রাইটর আবদুল্লাহ আল আজাদ (প্রথম পক্ষ বা প্রতিষ্ঠান) এবং ${profile.user.name}, ${profile.designation} (দ্বিতীয় পক্ষ বা কর্মী)-এর মধ্যে সম্পাদিত হলো। উভয় পক্ষ নিম্নোক্ত শর্তাবলি বুঝে সম্মত হচ্ছেন; প্রযোজ্য আইন ও বিধি সর্বদা অগ্রাধিকার পাবে।`) +
+        numberedTerms([
+          ["চুক্তির উদ্দেশ্য ও মেয়াদ",`চুক্তির নির্ধারিত কার্যকাল ${begin} থেকে ${finish} পর্যন্ত ৬ মাস। এ সময় উভয় পক্ষ সৎ বিশ্বাসে কর্মসম্পর্ক বজায় রাখবে। মেয়াদ শেষ হলে পরবর্তী কর্মসম্পর্ক বা নবায়ন লিখিতভাবে নির্ধারিত হবে; আইনগত চাকরির মর্যাদা, ধারাবাহিকতা ও অধিকার অক্ষুণ্ণ থাকবে।`],
+          ["পদ ও দায়িত্ব",`কর্মীর নির্ধারিত পদ ${profile.designation}। নিয়োগপত্রের পদভিত্তিক দায়িত্ব এই চুক্তির সঙ্গে প্রযোজ্য হবে। কর্মী অনুমোদিত সীমার মধ্যে কাজ করবেন এবং সমস্যা বা অমিল তত্ত্বাবধায়ককে জানাবেন।`],
+          ["কর্মস্থল, রোস্টার ও কর্মঘণ্টা",workHours+` নির্ধারিত সান্ধ্য বিরতি ${profile.eveningBreakMinutes} মিনিট; আইন অনুযায়ী অন্যান্য বিরতি, বিশ্রাম ও সাপ্তাহিক ছুটি বহাল থাকবে। অনুমোদিত অতিরিক্ত কাজের জন্য প্রযোজ্য পারিশ্রমিক দিতে হবে।`],
+          ["হাজিরা ও কাজের রেকর্ড","OMS-এ কর্মীর নিজস্ব উপস্থিতি, Work Off এবং প্রযোজ্য বিরতির রেকর্ড সংরক্ষিত হবে। ভুল রেকর্ড বা প্রযুক্তিগত সমস্যার ক্ষেত্রে কর্তৃপক্ষ যাচাই করে সংশোধনের ব্যবস্থা করবে। অন্যের নামে হাজিরা বা অননুমোদিত পরিবর্তন করা যাবে না।"],
+          ["মূল বেতন ও বেতন হিসাব",`মাসিক মূল বেতন ${salary}। ${payroll} কর্মী বেতন ও সমন্বয়ের বিবরণ দেখতে এবং ভুল থাকলে সংশোধনের আবেদন করতে পারবেন।`],
+          ["ছুটি, অসুস্থতা ও অনুপস্থিতি",leave+" অনুমোদন না পাওয়া আবেদন ও অননুমোদিত অনুপস্থিতি আলাদাভাবে নথিভুক্ত হবে। আইনগত ছুটি ও সুবিধা কোনো অভ্যন্তরীণ অনুমোদন ব্যবস্থার কারণে বাতিল হবে না।"],
+          ["অগ্রিম, ঋণ ও অন্যান্য পাওনা","কর্মীর অনুরোধে অনুমোদিত অগ্রিম বেতন বা ঋণ আলাদা হিসাবভুক্ত হবে। কর্মীর হয়ে প্রতিষ্ঠান কোনো অর্থ পরিশোধ করলে তা কোন ধরনের পাওনা বা ঋণ, তার লিখিত প্রমাণ রাখা হবে। বেতন থেকে সমন্বয় আইনসম্মত সীমা ও অনুমোদন অনুযায়ী হবে; একই টাকা দুবার কাটা যাবে না।"],
+          ["গোপনীয় তথ্যের সংজ্ঞা","গ্রাহকের তথ্য, অর্ডার, ফোন, ঠিকানা, পেমেন্ট, পণ্যের সোর্স, সরবরাহকারী, ক্রয়মূল্য, স্টক, বিজ্ঞাপন, কনটেন্ট, সফটওয়্যার, রিপোর্ট, পাসওয়ার্ড এবং অপ্রকাশিত ব্যবসায়িক পরিকল্পনা এই ধারার আওতায় পড়বে। সর্বজনবিদিত বা আইনসম্মতভাবে প্রাপ্ত স্বাধীন তথ্য এতে অন্তর্ভুক্ত নয়।"],
+          ["গোপনীয় তথ্যের ব্যবহার ও সুরক্ষা","গোপনীয় তথ্য অনুমোদিত অফিসিয়াল কাজ ছাড়া ব্যবহার, অননুমোদিত কপি, প্রকাশ, বিক্রি বা ব্যক্তিগত অ্যাকাউন্টে স্থানান্তর করা যাবে না। তথ্য ফাঁস বা সন্দেহজনক প্রবেশের ঘটনা দ্রুত জানাতে হবে। তথ্য আইনসঙ্গতভাবে গোপন থাকা পর্যন্ত চাকরি শেষের পরও এই দায়িত্ব বহাল থাকবে।"],
+          ["বৈধ প্রকাশ ও অভিযোগের অধিকার","প্রযোজ্য আইন, আদালত বা ক্ষমতাপ্রাপ্ত কর্তৃপক্ষের কাছে প্রয়োজনীয় তথ্য প্রকাশ, শ্রম অধিকার প্রয়োগ, আইনগত পরামর্শ গ্রহণ বা বৈধ অভিযোগ দায়ের এই গোপনীয়তা শর্তে নিষিদ্ধ নয়।"],
+          ["ডিজিটাল অ্যাকাউন্ট ও তথ্য-নিরাপত্তা","নিজস্ব অনুমোদিত অ্যাকাউন্ট ব্যবহার, পাসওয়ার্ড সুরক্ষা, প্রয়োজনীয় অ্যাক্সেস সীমা মেনে চলা এবং অনুমতি ছাড়া সফটওয়্যার বা ডেটা রপ্তানি না করা কর্মীর দায়িত্ব। প্রতিষ্ঠানও কর্মীর ব্যক্তিগত তথ্য কেবল বৈধ ও প্রয়োজনীয় উদ্দেশ্যে সুরক্ষিতভাবে ব্যবহার করবে।"],
+          ["কাজের ফলাফল ও মেধাস্বত্ব","চাকরির নির্ধারিত দায়িত্বের অংশ হিসেবে তৈরি ছবি, ভিডিও, গ্রাফিক্স, কপি, নথি ও ডিজিটাল ফাইলের ব্যবহার ও মালিকানা প্রযোজ্য মেধাস্বত্ব আইন এবং লিখিত চুক্তি অনুযায়ী প্রতিষ্ঠানের জন্য নির্ধারিত হবে। কর্মীর আগে থেকে থাকা নিজস্ব কাজ ও তৃতীয় পক্ষের লাইসেন্সের অধিকার অক্ষুণ্ণ থাকবে। অনুমোদন ছাড়া কপিরাইট লঙ্ঘনকারী উপাদান ব্যবহার করা যাবে না।"],
+          ["অফিস সম্পদ ও হস্তান্তর","প্রদত্ত ডিভাইস, যন্ত্রপাতি, নথি, অ্যাকাউন্ট এবং অন্যান্য সম্পদ যত্নসহকারে ব্যবহার করতে হবে। চাকরি শেষ বা দায়িত্ব পরিবর্তনের সময় তালিকা অনুযায়ী হস্তান্তর করতে হবে। স্বাভাবিক ক্ষয় বা প্রমাণহীন ক্ষতির জন্য স্বয়ংক্রিয় কর্তন করা হবে না।"],
+          ["পেশাগত আচরণ ও স্বার্থের সংঘাত","সহকর্মী ও গ্রাহকের প্রতি সম্মান, নিরাপদ কর্মপরিবেশ এবং বৈষম্য ও হয়রানিমুক্ত আচরণ বজায় রাখতে হবে। কাজের সঙ্গে সরাসরি স্বার্থের সংঘাত সৃষ্টি হলে কর্তৃপক্ষকে জানাতে হবে; আইনসম্মত ব্যক্তিগত কর্মকাণ্ডে অযৌক্তিক বাধা আরোপ করা হবে না।"],
+          ["কাজের মান, প্রশিক্ষণ ও পর্যালোচনা","প্রতিষ্ঠান কাজের নির্দেশনা, প্রয়োজনীয় প্রশিক্ষণ ও যুক্তিসঙ্গত সহায়তা প্রদান করবে। কর্মীর কাজের মান ও অগ্রগতি পর্যালোচনায় সুনির্দিষ্ট প্রতিক্রিয়া দেওয়া হবে। বেতন বা পদের পরিবর্তন লিখিতভাবে এবং আইনসম্মতভাবে কার্যকর হবে।"],
+          ["শৃঙ্খলা, অভিযোগ ও ন্যায়সংগত প্রক্রিয়া","অসদাচরণ, নীতি ভঙ্গ বা উপস্থিতির অনিয়মের অভিযোগে প্রযোজ্য নোটিশ, ব্যাখ্যা দেওয়ার সুযোগ এবং আইনসম্মত প্রক্রিয়া অনুসরণ করা হবে। কর্মী বেতন, নিরাপত্তা, হয়রানি বা কাজের শর্ত নিয়ে কর্তৃপক্ষ কিংবা আইনসম্মত সংস্থার কাছে অভিযোগ করতে পারবেন।"],
+          ["পদত্যাগ ও মেয়াদপূর্ব সমাপ্তি",`পদত্যাগ বা চাকরি সমাপ্তির ক্ষেত্রে প্রযোজ্য আইন অনুযায়ী নোটিশ ও পাওনা নিষ্পত্তি হবে। ৬ মাস পূর্ণ হওয়ার আগে চাকরি ছাড়ার কারণে স্বয়ংক্রিয় জরিমানা হবে না। পূর্বনির্ধারিত ${money(profile.earlyExitSettlementLimit)} সীমা কেবল আইনসম্মত, প্রকৃত, প্রমাণিত ও যথাযথ প্রক্রিয়ায় নির্ধারিত দাবির সর্বোচ্চ সীমা হিসেবে বিবেচ্য; এটি ঋণ বা অবধারিত কর্তন নয়।`],
+          ["চূড়ান্ত পাওনা ও অ্যাক্সেস বন্ধ","চাকরি শেষ হলে অর্জিত বেতন, প্রাপ্য ভাতা, ছুটির পাওনা ও অন্যান্য আইনগত সুবিধা নির্ধারিত সময়ের মধ্যে নিষ্পত্তি করা হবে। বৈধ ঋণ বা অগ্রিম আলাদাভাবে সমন্বয় হবে। দায়িত্ব হস্তান্তর শেষে অফিসিয়াল অ্যাক্সেস প্রত্যাহার করা হবে।"],
+          ["চুক্তি সংশোধন ও আইনের প্রাধান্য","এই চুক্তির পরিবর্তন লিখিতভাবে নথিভুক্ত হবে এবং প্রযোজ্য ক্ষেত্রে উভয় পক্ষ সম্মতি দেবেন। কোনো ধারা প্রযোজ্য আইন বা বাধ্যতামূলক অধিকারবিরোধী হলে সেই অংশ কার্যকর হবে না; অন্যান্য বৈধ ধারা বহাল থাকবে।"],
+          ["সম্মতি ও স্বাক্ষর","উভয় পক্ষ চুক্তি পড়েছেন, বুঝেছেন, প্রয়োজনে ব্যাখ্যা নেওয়ার সুযোগ পেয়েছেন এবং আইনগত অধিকার অক্ষুণ্ণ রেখে স্বেচ্ছায় স্বাক্ষর করবেন। কর্মী ও প্রতিষ্ঠান একটি করে স্বাক্ষরিত কপি সংরক্ষণ করবেন।"]
+        ]) + duties,
     },
   ];
-
   return blocks;
 }
 

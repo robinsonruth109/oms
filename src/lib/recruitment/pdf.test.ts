@@ -29,3 +29,13 @@ test("probation recruitment retains the completed evaluation statement", () => {
 test("direct recruitment cannot generate a probation packet", async () => {
   await assert.rejects(createProbationPacket(profile), /not applicable/);
 });
+
+test("expanded permanent packet contains payroll, leave, role duties and manual consent clauses", () => {
+  const blocks = buildPermanentDocumentBlocks(profile);
+  assert.match(blocks[0].bodyHtml, /দায়িত্ব গ্রহণ/);
+  assert.match(blocks[1].bodyHtml, /বেতন, সুবিধা ও পরিশোধ/);
+  assert.match(blocks[2].bodyHtml, /অগ্রিম, ঋণ ও অন্যান্য পাওনা/);
+  assert.match(blocks[2].bodyHtml, /Non-paid Leave/);
+  assert.match(blocks[2].bodyHtml, /সম্মতি ও স্বাক্ষর/);
+  assert.match(blocks[2].bodyHtml, /Content Editor/);
+});

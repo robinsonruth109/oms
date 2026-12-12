@@ -56,7 +56,7 @@ export function CreateStaffForm({ today }: { today: string }) {
       <form key={key} action={action} className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <label><span className={labelClass}>Full Name</span><input name="name" required className={inputClass} /></label>
-          <label><span className={labelClass}>OMS Role</span><select name="role" defaultValue="AGENT" required className={inputClass}><option value="AGENT">AGENT</option><option value="NOTE_AGENT">NOTE AGENT</option><option value="PACKAGING_AGENT">PACKAGING AGENT</option><option value="CLEANING_STAFF">CLEANING STAFF</option></select></label>
+          <label><span className={labelClass}>OMS Role</span><select name="role" defaultValue="AGENT" required className={inputClass}><option value="AGENT">AGENT</option><option value="NOTE_AGENT">NOTE AGENT</option><option value="PACKAGING_AGENT">PACKAGING AGENT</option><option value="CLEANING_STAFF">CLEANING STAFF</option><option value="CONTENT_EDITOR">CONTENT EDITOR</option></select></label>
           <label><span className={labelClass}>Username</span><input name="username" required autoComplete="off" className={inputClass} /></label>
           <label><span className={labelClass}>Password</span><input name="password" required type="password" minLength={6} autoComplete="new-password" className={inputClass} /></label>
           <CommonEmploymentFields today={today} />

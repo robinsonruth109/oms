@@ -6,7 +6,7 @@ function roleHome(role: string) {
   if (role === "MANAGER") return "/dashboard/all-orders";
   if (role === "NOTE_AGENT") return "/dashboard/orders";
   if (role === "PACKAGING_AGENT") return "/dashboard/ready-to-ship";
-  if (role === "CLEANING_STAFF") return "/dashboard/attendance";
+  if (role === "CLEANING_STAFF" || role === "CONTENT_EDITOR") return "/dashboard/attendance";
   return "/dashboard";
 }
 
@@ -17,7 +17,8 @@ function isAllowed(pathname: string, role: string, userId: string) {
     (role === "MANAGER" ||
       role === "NOTE_AGENT" ||
       role === "PACKAGING_AGENT" ||
-      role === "CLEANING_STAFF") &&
+      role === "CLEANING_STAFF" ||
+      role === "CONTENT_EDITOR") &&
     pathname === "/dashboard/attendance"
   ) {
     return true;
@@ -30,7 +31,8 @@ function isAllowed(pathname: string, role: string, userId: string) {
     (role === "MANAGER" ||
       role === "NOTE_AGENT" ||
       role === "PACKAGING_AGENT" ||
-      role === "CLEANING_STAFF") &&
+      role === "CLEANING_STAFF" ||
+      role === "CONTENT_EDITOR") &&
     (pathname === "/dashboard/finance/my-salary" ||
       (Boolean(userId) &&
         pathname === `/dashboard/finance/salary/${userId}`))
@@ -45,7 +47,7 @@ function isAllowed(pathname: string, role: string, userId: string) {
     );
   }
 
-  if (role === "CLEANING_STAFF") {
+  if (role === "CLEANING_STAFF" || role === "CONTENT_EDITOR") {
     return (
       pathname === "/dashboard/attendance" ||
       pathname === "/dashboard/finance/my-salary" ||
@@ -139,13 +141,23 @@ export async function proxy(request: NextRequest) {
     secret: process.env.NEXTAUTH_SECRET,
   });
 
+  const pathname = request.nextUrl.pathname;
+  if (pathname.startsWith("/api/")) {
+    if (token?.role === "CONTENT_EDITOR" &&
+        pathname !== "/api/attendance/today" &&
+        pathname !== "/api/attendance/action" &&
+        !pathname.startsWith("/api/auth/")) {
+      return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.next();
+  }
+
   if (!token) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
 
   const role = String(token.role || "");
   const userId = String(token.id || "");
-  const pathname = request.nextUrl.pathname;
 
   if (
     pathname === "/dashboard" &&
@@ -166,5 +178,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*"],
+  matcher: ["/dashboard/:path*", "/api/:path*"],
 };

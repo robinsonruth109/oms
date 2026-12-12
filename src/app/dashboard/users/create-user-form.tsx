@@ -94,7 +94,7 @@ export default function CreateUserForm() {
               <option value="MANAGER">MANAGER</option>
               <option value="NOTE_AGENT">NOTE AGENT</option>
               <option value="PACKAGING_AGENT">PACKAGING AGENT</option>
-              <option value="CLEANING_STAFF">CLEANING STAFF</option>
+              <option value="CLEANING_STAFF">CLEANING STAFF</option><option value="CONTENT_EDITOR">CONTENT EDITOR</option>
             </select>
           </div>
         </div>

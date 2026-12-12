@@ -23,6 +23,7 @@ const ALLOWED_ROLES: Role[] = [
   "NOTE_AGENT",
   "PACKAGING_AGENT",
   "CLEANING_STAFF",
+  "CONTENT_EDITOR",
 ];
 
 function isRole(value: string): value is Role {

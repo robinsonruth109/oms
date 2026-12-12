@@ -11,6 +11,7 @@ const ROLE_OPTIONS = [
   { value: "NOTE_AGENT", label: "NOTE AGENT" },
   { value: "PACKAGING_AGENT", label: "PACKAGING AGENT" },
   { value: "CLEANING_STAFF", label: "CLEANING STAFF" },
+  { value: "CONTENT_EDITOR", label: "CONTENT EDITOR" },
 ] as const;
 
 export default function ChangeUserRole({

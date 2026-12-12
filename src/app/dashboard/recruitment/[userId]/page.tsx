@@ -61,7 +61,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
           <label><span className={labelClass}>Phone</span><input name="phone" required defaultValue={profile.phone} className={inputClass} /></label>
           <label><span className={labelClass}>Designation</span><input name="designation" required defaultValue={profile.designation} className={inputClass} /></label>
           <label><span className={labelClass}>Basic Salary</span><input name="baseSalary" type="number" min="1" step="0.01" required defaultValue={Number(profile.baseSalary)} className={inputClass} /></label>
-          <label><span className={labelClass}>15-day Compensation</span><input name="probationCompensation" type="number" min="0" step="0.01" defaultValue={Number(profile.probationCompensation)} className={inputClass} /></label>
+          {profile.probationRequired ? <label><span className={labelClass}>15-day Compensation</span><input name="probationCompensation" type="number" min="0" step="0.01" defaultValue={Number(profile.probationCompensation)} className={inputClass} /></label> : null}
           <label><span className={labelClass}>Early Exit Settlement Limit</span><input name="earlyExitSettlementLimit" type="number" min="0" step="0.01" defaultValue={Number(profile.earlyExitSettlementLimit)} className={inputClass} /></label>
           <label><span className={labelClass}>Duty Start</span><input name="dutyStartTime" type="time" required defaultValue={profile.dutyStartTime} className={inputClass} /></label>
           <label><span className={labelClass}>Work Off Deadline</span><input name="workOffDeadline" type="time" required defaultValue={profile.workOffDeadline} className={inputClass} /></label>
@@ -74,7 +74,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
         <div className="rounded-3xl border bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center gap-2"><FileText className="h-5 w-5 text-slate-600" /><h2 className="font-bold">Documents</h2></div>
           <div className="space-y-3">
-            <Link href={`/api/recruitment/${profile.userId}/probation-packet`} target="_blank" className="flex min-h-11 items-center justify-between rounded-xl border px-4 text-sm font-semibold hover:bg-slate-50"><span>15-day Appointment + Agreement</span><Download className="h-4 w-4" /></Link>
+            {profile.probationRequired ? <Link href={`/api/recruitment/${profile.userId}/probation-packet`} target="_blank" className="flex min-h-11 items-center justify-between rounded-xl border px-4 text-sm font-semibold hover:bg-slate-50"><span>15-day Appointment + Agreement</span><Download className="h-4 w-4" /></Link> : null}
             {profile.employmentStatus === "PERMANENT" ? <Link href={`/api/recruitment/${profile.userId}/permanent-packet`} target="_blank" className="flex min-h-11 items-center justify-between rounded-xl border px-4 text-sm font-semibold hover:bg-slate-50"><span>Joining + Appointment + 6-month Agreement</span><Download className="h-4 w-4" /></Link> : null}
             {profile.employmentStatus === "TERMINATED" ? <Link href={`/api/recruitment/${profile.userId}/termination-letter`} target="_blank" className="flex min-h-11 items-center justify-between rounded-xl border px-4 text-sm font-semibold hover:bg-slate-50"><span>Termination Letter</span><Download className="h-4 w-4" /></Link> : null}
           </div>
@@ -82,7 +82,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
 
         <div className="rounded-3xl border bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-slate-600" /><h2 className="font-bold">Recruitment Status</h2></div>
-          <div className="space-y-2 text-sm text-slate-600"><p>15-day period: <b>{formatBangladeshDate(profile.probationStartDate)} → {formatBangladeshDate(profile.probationEndDate)}</b></p>{profile.permanentJoinDate ? <p>Permanent joining: <b>{formatBangladeshDate(profile.permanentJoinDate)}</b></p> : null}{profile.agreementEndDate ? <p>6-month agreement end: <b>{formatBangladeshDate(profile.agreementEndDate)}</b></p> : null}{profile.terminationReason ? <p className="text-rose-700">Termination reason: <b>{profile.terminationReason}</b></p> : null}</div>
+          <div className="space-y-2 text-sm text-slate-600">{profile.probationRequired ? <p>15-day period: <b>{formatBangladeshDate(profile.probationStartDate)} → {formatBangladeshDate(profile.probationEndDate)}</b></p> : <p>Probation: <b>Not required (direct recruitment)</b></p>}{profile.permanentJoinDate ? <p>Permanent joining: <b>{formatBangladeshDate(profile.permanentJoinDate)}</b></p> : null}{profile.agreementEndDate ? <p>6-month agreement end: <b>{formatBangladeshDate(profile.agreementEndDate)}</b></p> : null}{profile.terminationReason ? <p className="text-rose-700">Termination reason: <b>{profile.terminationReason}</b></p> : null}</div>
 
           {profile.employmentStatus === "PROBATION" ? <div className="mt-5 space-y-4">
             {!canRecruit ? <div className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">Permanent recruitment unlocks after the 15-day period ends on {probationEnd}. Earliest permanent date: {permanentAvailableDate}.</div> : null}

@@ -20,6 +20,7 @@ export async function loadEmploymentPdfProfile(userId: string): Promise<Employme
     nidNumber,
     designation: profile.designation,
     baseSalary: Number(profile.baseSalary),
+    probationRequired: profile.probationRequired,
     probationCompensation: Number(profile.probationCompensation),
     probationStartDate: profile.probationStartDate,
     probationEndDate: profile.probationEndDate,

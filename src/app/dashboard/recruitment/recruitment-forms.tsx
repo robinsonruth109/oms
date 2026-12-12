@@ -21,19 +21,19 @@ function Feedback({ state }: { state: RecruitmentActionState }) {
   );
 }
 
-const inputClass = "min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-slate-400";
+const inputClass = "min-h-11 min-w-0 max-w-full w-full rounded-xl border border-slate-200 bg-white px-3 text-sm outline-none focus:border-slate-400";
 const labelClass = "mb-1.5 block text-sm font-medium text-slate-700";
 
-function CommonEmploymentFields({ today }: { today: string }) {
+function CommonEmploymentFields({ today, probationRequired }: { today: string; probationRequired: boolean }) {
   return (
     <>
       <label><span className={labelClass}>Father&apos;s Name</span><input name="fatherName" required className={inputClass} placeholder="Father's full name" /></label>
       <label><span className={labelClass}>Phone Number</span><input name="phone" required inputMode="numeric" className={inputClass} placeholder="01XXXXXXXXX" /></label>
       <label><span className={labelClass}>NID Number</span><input name="nidNumber" required inputMode="numeric" className={inputClass} placeholder="10 / 13 / 17 digits" /></label>
-      <label><span className={labelClass}>Designation</span><input name="designation" required className={inputClass} placeholder="Calling Agent / Packaging Agent / Cleaning Staff" /></label>
+      <label><span className={labelClass}>Designation</span><input name="designation" required className={inputClass} placeholder="Calling Agent / Packaging Agent / Content Editor" /></label>
       <label><span className={labelClass}>Basic Salary (Tk)</span><input name="baseSalary" required type="number" min="1" step="0.01" className={inputClass} /></label>
-      <label><span className={labelClass}>15-day Period Compensation / Allowance (Tk)</span><input name="probationCompensation" type="number" min="0" step="0.01" defaultValue="0" className={inputClass} /></label>
-      <label><span className={labelClass}>Start Date</span><input name="startDate" required type="date" defaultValue={today} className={inputClass} /></label>
+      {probationRequired ? <label><span className={labelClass}>15-day Period Compensation / Allowance (Tk)</span><input name="probationCompensation" type="number" min="0" step="0.01" defaultValue="0" className={inputClass} /></label> : null}
+      <label><span className={labelClass}>Joining Date</span><input name="startDate" required type="date" defaultValue={today} className={inputClass} /></label>
       <label><span className={labelClass}>Duty Start</span><input name="dutyStartTime" required type="time" defaultValue="09:00" className={inputClass} /></label>
       <label><span className={labelClass}>OMS Work Off Deadline</span><input name="workOffDeadline" required type="time" defaultValue="22:00" className={inputClass} /></label>
       <label><span className={labelClass}>Early Exit Settlement Limit (Tk)</span><input name="earlyExitSettlementLimit" type="number" min="0" step="0.01" defaultValue="10000" className={inputClass} /></label>
@@ -45,27 +45,30 @@ function CommonEmploymentFields({ today }: { today: string }) {
 export function CreateStaffForm({ today }: { today: string }) {
   const [state, action, pending] = useActionState(createStaffAction, initialState);
   const [key, setKey] = useState(0);
-  useEffect(() => { if (state.success) setKey((v) => v + 1); }, [state.success]);
+  const [probationRequired, setProbationRequired] = useState(true);
+  useEffect(() => { if (state.success) { setKey((v) => v + 1); setProbationRequired(true); } }, [state.success]);
 
   return (
     <section className="rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-5 flex items-start gap-3">
         <div className="rounded-xl bg-slate-100 p-2.5"><UserPlus className="h-5 w-5 text-slate-700" /></div>
-        <div><h2 className="text-lg font-bold text-slate-900">Appoint New Staff</h2><p className="text-sm text-slate-500">Creates the OMS login, employment profile, 15-day preliminary record and salary profile together.</p></div>
+        <div><h2 className="text-lg font-bold text-slate-900">Appoint New Staff</h2><p className="text-sm text-slate-500">Creates the OMS login, employment and salary profiles with optional 15-day probation.</p></div>
       </div>
       <form key={key} action={action} className="space-y-4">
+        <input type="hidden" name="recruitmentMode" value="optional-probation" />
+        <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4"><input type="checkbox" name="probationRequired" checked={probationRequired} onChange={(e) => setProbationRequired(e.target.checked)} className="mt-1 h-5 w-5 accent-slate-900" /><span><span className="block font-semibold text-slate-900">Require 15-day Probation Period</span><span className="block text-sm text-slate-600">Uncheck to appoint directly using the joining date.</span></span></label>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <label><span className={labelClass}>Full Name</span><input name="name" required className={inputClass} /></label>
           <label><span className={labelClass}>OMS Role</span><select name="role" defaultValue="AGENT" required className={inputClass}><option value="AGENT">AGENT</option><option value="NOTE_AGENT">NOTE AGENT</option><option value="PACKAGING_AGENT">PACKAGING AGENT</option><option value="CLEANING_STAFF">CLEANING STAFF</option><option value="CONTENT_EDITOR">CONTENT EDITOR</option></select></label>
           <label><span className={labelClass}>Username</span><input name="username" required autoComplete="off" className={inputClass} /></label>
           <label><span className={labelClass}>Password</span><input name="password" required type="password" minLength={6} autoComplete="new-password" className={inputClass} /></label>
-          <CommonEmploymentFields today={today} />
+          <CommonEmploymentFields today={today} probationRequired={probationRequired} />
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
+        {probationRequired ? <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
           If the 15-day compensation is set to Tk 0, have the arrangement reviewed for compliance before issuing the documents. The generated Bangla documents expressly preserve any wage/allowance required by applicable law.
-        </div>
+        </div> : null}
         <Feedback state={state} />
-        <div className="flex justify-end"><button disabled={pending} className="min-h-11 rounded-xl bg-slate-900 px-5 text-sm font-semibold text-white disabled:opacity-50">{pending ? "Creating..." : "Create Staff & Start 15 Days"}</button></div>
+        <div className="flex justify-end"><button disabled={pending} className="min-h-11 rounded-xl bg-slate-900 px-5 text-sm font-semibold text-white disabled:opacity-50">{pending ? "Creating..." : probationRequired ? "Create Staff & Start 15 Days" : "Appoint Staff Directly"}</button></div>
       </form>
     </section>
   );
@@ -74,7 +77,8 @@ export function CreateStaffForm({ today }: { today: string }) {
 export function AttachExistingStaffForm({ users, today }: { users: ExistingUser[]; today: string }) {
   const [state, action, pending] = useActionState(attachExistingStaffAction, initialState);
   const [key, setKey] = useState(0);
-  useEffect(() => { if (state.success) setKey((v) => v + 1); }, [state.success]);
+  const [stage, setStage] = useState("PERMANENT");
+  useEffect(() => { if (state.success) { setKey((v) => v + 1); setStage("PERMANENT"); } }, [state.success]);
 
   return (
     <section className="rounded-3xl border bg-white p-5 shadow-sm sm:p-6">
@@ -86,8 +90,8 @@ export function AttachExistingStaffForm({ users, today }: { users: ExistingUser[
         <form key={key} action={action} className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <label className="xl:col-span-2"><span className={labelClass}>Existing Agent</span><select name="userId" required defaultValue="" className={inputClass}><option value="" disabled>Select agent</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name} (@{u.username}) - {u.role}</option>)}</select></label>
-            <label><span className={labelClass}>Current Stage</span><select name="stage" defaultValue="PERMANENT" className={inputClass}><option value="PERMANENT">Permanent / Existing Staff</option><option value="PROBATION">Start 15-day Period</option></select></label>
-            <CommonEmploymentFields today={today} />
+            <label><span className={labelClass}>Current Stage</span><select name="stage" value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="PERMANENT">Permanent / Existing Staff</option><option value="PROBATION">Start 15-day Period</option></select></label>
+            <CommonEmploymentFields today={today} probationRequired={stage === "PROBATION"} />
           </div>
           <Feedback state={state} />
           <div className="flex justify-end"><button disabled={pending} className="min-h-11 rounded-xl bg-slate-900 px-5 text-sm font-semibold text-white disabled:opacity-50">{pending ? "Saving..." : "Create HR Record"}</button></div>
@@ -101,7 +105,7 @@ export function RecruitmentInfoBanner() {
   return (
     <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950">
       <div className="flex items-center gap-2 font-semibold"><BriefcaseBusiness className="h-4 w-4" /> Recruitment workflow</div>
-      <p className="mt-1">Phase 1: create staff → 15-day preliminary evaluation → download appointment/agreement packet. Phase 2: after the period, permanently recruit for a 6-month agreement or terminate and immediately deactivate the OMS login.</p>
+      <p className="mt-1">Choose optional 15-day preliminary evaluation or direct recruitment. Direct recruits receive joining and appointment documents immediately using the selected joining date. For probation staff, permanent recruitment becomes available after the period.</p>
     </div>
   );
 }

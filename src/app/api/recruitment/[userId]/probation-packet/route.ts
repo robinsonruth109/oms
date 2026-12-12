@@ -13,6 +13,7 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ us
   const { userId } = await context.params;
   const profile = await loadEmploymentPdfProfile(userId);
   if (!profile) return new NextResponse("Staff record not found", { status: 404 });
+  if (!profile.probationRequired) return new NextResponse("No probation period for this staff member", { status: 409 });
   const bytes = await createProbationPacket(profile);
   return new NextResponse(Buffer.from(bytes), {
     headers: {

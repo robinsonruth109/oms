@@ -11,6 +11,7 @@ export type EmploymentPdfProfile = {
   nidNumber: string;
   designation: string;
   baseSalary: number;
+  probationRequired: boolean;
   probationCompensation: number;
   probationStartDate: Date;
   probationEndDate: Date;
@@ -520,7 +521,8 @@ export async function createProbationPacket(profile: EmploymentPdfProfile) {
 }
 
 export async function createPermanentPacket(profile: EmploymentPdfProfile) {
-  const joinDate = profile.permanentJoinDate || profile.agreementStartDate || new Date();
+  const joinDate = profile.permanentJoinDate || profile.agreementStartDate;
+  if (!joinDate) throw new Error("Joining date is required for permanent appointment.");
   const contractStart = profile.agreementStartDate || joinDate;
   const contractEnd = profile.agreementEndDate || joinDate;
 
@@ -540,7 +542,9 @@ export async function createPermanentPacket(profile: EmploymentPdfProfile) {
       title: "দীর্ঘমেয়াদি নিয়োগপত্র",
       subtitle: `${formatBangladeshDate(contractStart)} থেকে কার্যকর`,
       bodyHtml: [
-        `Trendy Deals BD-এ আপনার ১৫ দিনের প্রাথমিক মূল্যায়ন সন্তোষজনক হওয়ায় আপনাকে ${profile.designation} পদে দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${formatBangladeshDate(joinDate)}।`,
+        profile.probationRequired
+          ? `Trendy Deals BD-এ আপনার ১৫ দিনের প্রাথমিক মূল্যায়ন সন্তোষজনক হওয়ায় আপনাকে ${profile.designation} পদে দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${formatBangladeshDate(joinDate)}।`
+          : `Trendy Deals BD-এ আপনাকে ${profile.designation} পদে সরাসরি দীর্ঘমেয়াদি ভিত্তিতে নিয়োগ প্রদান করা হলো। যোগদানের কার্যকর তারিখ ${formatBangladeshDate(joinDate)}।`,
         `মূল বেতন: ${money(profile.baseSalary)}। পারফরম্যান্স, দায়িত্ব, ব্যবসায়িক প্রয়োজন ও পারস্পরিক লিখিত সমঝোতার ভিত্তিতে কোম্পানি বেতন বৃদ্ধি বা পুনর্নির্ধারণের প্রস্তাব দিতে পারে; কোনো পরিবর্তন প্রযোজ্য আইন ও লিখিত নোটিশের সঙ্গে সামঞ্জস্য রেখে কার্যকর হবে।`,
         `কর্মীকে নিজের প্রধান দায়িত্বের পাশাপাশি অফিসের যুক্তিসঙ্গত ও বৈধ প্রয়োজন অনুযায়ী সংশ্লিষ্ট কাজে অংশ নিতে হবে। কর্মঘণ্টা, বিরতি, ছুটি ও অতিরিক্ত কাজ প্রযোজ্য আইন ও প্রকাশিত রোস্টার অনুসারে হবে। OMS-এ Work Off সাধারণত ${profile.workOffDeadline} এর মধ্যে সম্পন্ন করতে হবে।`,
         "গ্রাহক, পণ্য, সোর্সিং, মূল্য, সরবরাহকারী, বিজ্ঞাপন, সফটওয়্যার, রিপোর্ট, ব্যবসায়িক পরিকল্পনা ও অন্য সব গোপনীয় তথ্য চাকরির সময় এবং চাকরি শেষ হওয়ার পরও অনুমতি ছাড়া ব্যবহার বা প্রকাশ করা যাবে না।",

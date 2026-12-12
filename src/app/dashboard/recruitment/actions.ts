@@ -73,11 +73,13 @@ export async function createStaffAction(
   const designation = clean(formData.get("designation"));
   const username = clean(formData.get("username"));
   const password = clean(formData.get("password"));
-  const startDate = clean(formData.get("startDate")) || getBangladeshDateInputValue();
+  const startDate = clean(formData.get("startDate"));
+  // Older cached forms have no mode field; keep their original probation behavior.
+  const probationRequired = formData.has("recruitmentMode") ? clean(formData.get("probationRequired")) === "on" : true;
   const dutyStartTime = clean(formData.get("dutyStartTime")) || "09:00";
   const workOffDeadline = clean(formData.get("workOffDeadline")) || "22:00";
   const baseSalary = numberField(formData, "baseSalary");
-  const probationCompensation = numberField(formData, "probationCompensation", 0);
+  const probationCompensation = probationRequired ? numberField(formData, "probationCompensation", 0) : 0;
   const earlyExitSettlementLimit = numberField(formData, "earlyExitSettlementLimit", 10000);
 
   if (!name || !fatherName || !address || !designation || !username || !password) {
@@ -92,8 +94,11 @@ export async function createStaffAction(
   if (!validateTime(dutyStartTime) || !validateTime(workOffDeadline)) return { success: false, message: "Duty / Work Off time is invalid." };
 
   let probationEnd: string;
+  let agreementEnd: string;
   try {
-    probationEnd = addDaysToBusinessDate(startDate, 14);
+    if (addDaysToBusinessDate(startDate, 0) !== startDate) throw new Error("Invalid date");
+    probationEnd = probationRequired ? addDaysToBusinessDate(startDate, 14) : startDate;
+    agreementEnd = addMonthsToBusinessDate(startDate, 6);
   } catch {
     return { success: false, message: "Invalid start date." };
   }
@@ -124,6 +129,7 @@ export async function createStaffAction(
           designation,
           ...nidData,
           baseSalary,
+          probationRequired,
           probationCompensation,
           probationStartDate: businessDate(startDate),
           probationEndDate: businessDate(probationEnd),
@@ -131,7 +137,11 @@ export async function createStaffAction(
           workOffDeadline,
           eveningBreakMinutes: 30,
           earlyExitSettlementLimit,
-          employmentStatus: "PROBATION",
+          employmentStatus: probationRequired ? "PROBATION" : "PERMANENT",
+          permanentJoinDate: probationRequired ? null : businessDate(startDate),
+          agreementStartDate: probationRequired ? null : businessDate(startDate),
+          agreementEndDate: probationRequired ? null : businessDate(agreementEnd),
+          permanentApprovedByUserId: probationRequired ? null : session.user.id,
           createdByUserId: session.user.id,
         },
       });
@@ -142,16 +152,16 @@ export async function createStaffAction(
           userId: user.id,
           baseSalary,
           incrementAmount: 0,
-          enabled: false,
-          note: "Created from Staff Recruitment. Disabled during preliminary period.",
+          enabled: !probationRequired,
+          note: probationRequired ? "Created from Staff Recruitment. Disabled during preliminary period." : "Direct recruitment without preliminary period.",
         },
-        update: { baseSalary, enabled: false },
+        update: { baseSalary, enabled: !probationRequired },
       });
 
       await tx.staffEmploymentEvent.createMany({
         data: [
           { profileId: created.id, type: "PROFILE_CREATED", note: "Staff account and employment profile created.", createdByUserId: session.user.id },
-          { profileId: created.id, type: "PROBATION_STARTED", note: `15-day preliminary period: ${startDate} to ${probationEnd}.`, createdByUserId: session.user.id },
+          { profileId: created.id, type: probationRequired ? "PROBATION_STARTED" : "PERMANENT_RECRUITED", note: probationRequired ? `15-day preliminary period: ${startDate} to ${probationEnd}.` : `Direct recruitment effective ${startDate}; 6-month agreement ends ${agreementEnd}. No preliminary period.`, createdByUserId: session.user.id },
         ],
       });
       return created;
@@ -159,7 +169,8 @@ export async function createStaffAction(
 
     revalidatePath("/dashboard/recruitment");
     revalidatePath("/dashboard/users");
-    return { success: true, message: `Staff created successfully. Recruitment ID: ${profile.id}` };
+    revalidatePath("/dashboard/finance/salary");
+    return { success: true, message: `Staff created successfully. ${probationRequired ? "15-day probation started." : "Direct recruitment without probation."} Recruitment ID: ${profile.id}` };
   } catch (error) {
     console.error("createStaffAction failed", error);
     return { success: false, message: "Unable to create staff record. Please check the information and try again." };
@@ -193,8 +204,15 @@ export async function attachExistingStaffAction(
   if (!Number.isFinite(baseSalary) || baseSalary <= 0) return { success: false, message: "Basic salary must be greater than zero." };
   if (!validateTime(dutyStartTime) || !validateTime(workOffDeadline)) return { success: false, message: "Duty / Work Off time is invalid." };
 
-  const probationEnd = addDaysToBusinessDate(startDate, 14);
-  const agreementEnd = addMonthsToBusinessDate(startDate, 6);
+  let probationEnd: string;
+  let agreementEnd: string;
+  try {
+    if (addDaysToBusinessDate(startDate, 0) !== startDate) throw new Error("Invalid date");
+    probationEnd = stage === "PROBATION" ? addDaysToBusinessDate(startDate, 14) : startDate;
+    agreementEnd = addMonthsToBusinessDate(startDate, 6);
+  } catch {
+    return { success: false, message: "Invalid joining date." };
+  }
   const nidData = encryptNid(nid);
   const { prisma } = await import("@/lib/prisma");
 
@@ -215,7 +233,8 @@ export async function attachExistingStaffAction(
           designation,
           ...nidData,
           baseSalary,
-          probationCompensation,
+          probationRequired: stage === "PROBATION",
+          probationCompensation: stage === "PROBATION" ? probationCompensation : 0,
           probationStartDate: businessDate(startDate),
           probationEndDate: businessDate(probationEnd),
           dutyStartTime,

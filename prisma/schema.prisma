@@ -2398,6 +2398,7 @@ model StaffEmploymentProfile {
   nidLast4 String
 
   baseSalary Decimal @db.Decimal(12, 2)
+  probationRequired Boolean @default(true)
   probationCompensation Decimal @default(0) @db.Decimal(12, 2)
   probationStartDate DateTime
   probationEndDate DateTime

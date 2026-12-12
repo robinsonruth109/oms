@@ -68,6 +68,8 @@ model User {
   financeDailyCostsCreated FinanceDailyCost[] @relation("FinanceDailyCostCreatedBy")
   salaryProfile SalaryProfile? @relation("SalaryProfileUser")
   salaryMonths SalaryMonth[] @relation("SalaryMonthUser")
+  leaveApplications StaffLeaveApplication[] @relation("StaffLeaveApplicant")
+  leaveApplicationsReviewed StaffLeaveApplication[] @relation("StaffLeaveReviewer")
   salaryAttendanceReviews SalaryAttendanceReview[] @relation("SalaryAttendanceEmployee")
   salaryAttendanceReviewsCreated SalaryAttendanceReview[] @relation("SalaryAttendanceReviewer")
   salaryTransactions SalaryTransaction[] @relation("SalaryTransactionUser")
@@ -2528,5 +2530,32 @@ model SalaryAttendanceReview {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@unique([userId, dayDate])
+  @@index([reviewedById])
+}
+
+enum StaffLeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+model StaffLeaveApplication {
+  id String @id @default(uuid())
+  userId String
+  user User @relation("StaffLeaveApplicant", fields: [userId], references: [id], onDelete: Cascade)
+  startDate DateTime
+  endDate DateTime
+  purpose String @db.Text
+  status StaffLeaveStatus @default(PENDING)
+  reviewNote String? @db.Text
+  reviewedById String?
+  reviewedBy User? @relation("StaffLeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId, status, startDate, endDate])
+  @@index([status, createdAt])
   @@index([reviewedById])
 }

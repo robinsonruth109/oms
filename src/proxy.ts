@@ -11,6 +11,10 @@ function roleHome(role: string) {
 }
 
 function isAllowed(pathname: string, role: string, userId: string) {
+  if (pathname === "/dashboard/leave" || pathname.startsWith("/dashboard/leave/")) {
+    return ["ADMIN", "MANAGER", "AGENT", "NOTE_AGENT", "PACKAGING_AGENT", "CLEANING_STAFF", "CONTENT_EDITOR"].includes(role);
+  }
+
   // Attendance is personal self-service, not the Admin attendance report.
   // These roles have Attendance in their menu (or need it for daily work).
   if (

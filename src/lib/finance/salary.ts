@@ -49,16 +49,18 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
   const start = salaryMonthDate(month);
   const end = bangladeshBusinessDateToUtc(nextMonth);
   const today = getBangladeshDateInputValue();
-  const [attendance, reviews, profile, staff] = await Promise.all([
+  const [attendance, reviews, profile, staff, approvedLeaves] = await Promise.all([
     prisma.attendance.findMany({ where: { userId, attendanceDate: { gte: start, lt: end } }, select: { attendanceDate: true, attendAt: true, status: true } }),
     prisma.salaryAttendanceReview.findMany({ where: { userId, dayDate: { gte: start, lt: end } } }),
     prisma.salaryProfile.findUnique({ where: { userId }, select: { createdAt: true } }),
     prisma.staffEmploymentProfile.findUnique({ where: { userId }, select: { permanentJoinDate: true, terminationDate: true, employmentStatus: true } }),
+    prisma.staffLeaveApplication.findMany({ where: { userId, status: "APPROVED", startDate: { lt: end }, endDate: { gte: start } }, select: { startDate: true, endDate: true } }),
   ]);
   const joining = staff?.permanentJoinDate ? getBangladeshDateInputValue(staff.permanentJoinDate) : staff ? null : profile ? getBangladeshDateInputValue(profile.createdAt) : null;
   const termination = staff?.terminationDate ? getBangladeshDateInputValue(staff.terminationDate) : null;
   const present = new Map(attendance.map(row => [getBangladeshDateInputValue(row.attendanceDate), row]));
   const decisions = new Map(reviews.map(row => [getBangladeshDateInputValue(row.dayDate), row]));
+  const leaveRanges = approvedLeaves.map(leave => ({ start: getBangladeshDateInputValue(leave.startDate), end: getBangladeshDateInputValue(leave.endDate) }));
   const cents = Math.round((money(base) + money(increment)) * 100);
   const days: SalaryDay[] = [];
   let earnedCents=0, absentCents=0, pendingCents=0, pendingDays=0, presentDays=0, paidLeaveDays=0, absentDays=0;
@@ -66,17 +68,18 @@ export async function getSalaryAttendance(userId: string, month: string, base: u
     const date = month + "-" + String(day).padStart(2,"0");
     const rateCents = Math.round(cents * day / daysInMonth) - Math.round(cents * (day-1) / daysInMonth);
     const record = present.get(date), decision = decisions.get(date);
+    const approvedLeave = leaveRanges.some(leave => date >= leave.start && date <= leave.end);
     let status: SalaryDay["status"];
     if (!joining || date < joining || (termination && date > termination)) status="NOT_EMPLOYED";
     else if (date > today) status="FUTURE";
     else if (record?.attendAt && record.status !== "ABSENT") { status=record.status === "LATE" ? "LATE" : "PRESENT"; presentDays++; }
-    else if (decision?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
+    else if (approvedLeave || decision?.paid) { status="PAID_LEAVE"; paidLeaveDays++; }
     else if (date === today) status="TODAY_PENDING";
     else if (decision && !decision.paid) { status="ABSENT"; absentDays++; absentCents+=rateCents; }
     else { status="REVIEW"; pendingDays++; pendingCents+=rateCents; }
     const credited = ["PRESENT","LATE","PAID_LEAVE"].includes(status) ? rateCents : 0;
     earnedCents+=credited;
-    days.push({date,status,rate:rateCents/100,earned:credited/100,note:decision?.note || ""});
+    days.push({date,status,rate:rateCents/100,earned:credited/100,note:approvedLeave ? "Approved paid leave" : decision?.note || ""});
   }
   return {days,daysInMonth,dailyRate:cents/100/daysInMonth,earned:earnedCents/100,absentDeduction:absentCents/100,pendingAmount:pendingCents/100,pendingDays,presentDays,paidLeaveDays,absentDays};
 }

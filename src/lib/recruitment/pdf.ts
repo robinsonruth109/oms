@@ -2,6 +2,7 @@ import { existsSync } from "fs";
 import { readFile } from "fs/promises";
 import path from "path";
 import { formatBangladeshDate } from "@/lib/bangladesh-time";
+import { getRoleDuties } from "./role-duties";
 
 export type EmploymentPdfProfile = {
   user: { name: string; username: string; role: string };
@@ -83,6 +84,12 @@ function paragraph(text: string) {
 
 function clauses(items: string[]) {
   return `<div class="clauses">${items.map((item) => paragraph(item)).join("")}</div>`;
+}
+
+function roleDutiesHtml(role: string) {
+  const template = getRoleDuties(role);
+  if (!template) return paragraph("নির্দিষ্ট পদের দায়িত্ব কর্তৃপক্ষের লিখিত নির্দেশনা অনুযায়ী নির্ধারিত হবে।");
+  return '<div class="role-duties"><h3>পদভিত্তিক কাজ ও দায়িত্ব (' + escapeHtml(template.label) + ')</h3><ol>' + template.duties.map(item => '<li>' + escapeHtml(item) + '</li>').join("") + '</ol></div>';
 }
 
 function signatures(includeWitness = false) {
@@ -300,6 +307,13 @@ async function buildHtml(profile: EmploymentPdfProfile, blocks: DocumentBlock[])
       widows: 3;
     }
 
+    .role-duties { margin: 0 0 3mm; break-inside: avoid; }
+    .role-duties h3 { font-size: 13px; margin: 0 0 1mm; }
+    .role-duties ol { padding-inline-start: 6mm; margin: 0; font-size: 12px; line-height: 1.52; }
+    .role-duties li { margin-bottom: 1mm; }
+    .document-page:has(.role-duties) .document-body p { margin-bottom: 2.5mm; font-size: 12px; line-height: 1.55; }
+    .document-page:has(.role-duties) .signatures { margin-top: 9mm; }
+
     .clauses p {
       margin-bottom: 3.5mm;
     }
@@ -497,7 +511,7 @@ export async function createProbationPacket(profile: EmploymentPdfProfile) {
         `এই ১৫ দিনের শেষে উভয় পক্ষ কাজের উপযোগিতা, আচরণ, গোপনীয়তা রক্ষা, উপস্থিতি ও পারফরম্যান্স বিবেচনা করবে। সন্তোষজনক হলে স্থায়ী নিয়োগের জন্য পৃথক যোগদানপত্র, নিয়োগপত্র ও চুক্তি প্রদান করা হবে; অন্যথায় প্রযোজ্য আইন ও নীতিমালা অনুযায়ী সম্পর্ক সমাপ্ত করা যেতে পারে।`,
       ]
         .map(paragraph)
-        .join(""),
+        .join("") + roleDutiesHtml(profile.user.role),
     },
     {
       title: "১৫ দিনের গোপনীয়তা ও দায়িত্ব চুক্তি",
@@ -536,7 +550,7 @@ export async function createPermanentPacket(profile: EmploymentPdfProfile) {
         "আমি আমার নামে প্রদত্ত OMS/অফিস অ্যাকাউন্ট কেবল নিজের দায়িত্ব পালনের জন্য ব্যবহার করব এবং পাসওয়ার্ড বা অ্যাক্সেস অন্য কারও সঙ্গে শেয়ার করব না।",
       ]
         .map(paragraph)
-        .join(""),
+        .join("") + roleDutiesHtml(profile.user.role),
     },
     {
       title: "দীর্ঘমেয়াদি নিয়োগপত্র",
@@ -551,7 +565,7 @@ export async function createPermanentPacket(profile: EmploymentPdfProfile) {
         "চাকরি সমাপ্তি, পদত্যাগ, শৃঙ্খলামূলক ব্যবস্থা, বেতন কর্তন বা পাওনা নিষ্পত্তির ক্ষেত্রে প্রযোজ্য আইন ও কোম্পানির অনুমোদিত নীতিমালা অনুসরণ করা হবে।",
       ]
         .map(paragraph)
-        .join(""),
+        .join("") + roleDutiesHtml(profile.user.role),
     },
     {
       title: "৬ মাসের কর্মসংস্থান ও গোপনীয়তা চুক্তি",

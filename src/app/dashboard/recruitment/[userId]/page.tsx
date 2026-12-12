@@ -6,6 +6,7 @@ import { ArrowLeft, Download, FileText, ShieldCheck, UserRoundCheck, UserRoundX 
 import { authOptions } from "@/lib/auth";
 import { formatBangladeshDate, formatBangladeshDateTime, getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import { addDaysToBusinessDate, decryptNid } from "@/lib/recruitment";
+import { getRoleDuties } from "@/lib/recruitment/role-duties";
 import { recruitPermanentAction, terminateStaffAction, updateStaffProfileAction } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
     include: { user: true, createdByUser: { select: { name: true, username: true } }, events: { include: { createdByUser: { select: { name: true, username: true } } }, orderBy: { createdAt: "desc" } } },
   });
   if (!profile) notFound();
+  const roleDuties=getRoleDuties(profile.user.role);
 
   let nid = "Unavailable";
   try { nid = decryptNid(profile); } catch { nid = `••••${profile.nidLast4}`; }
@@ -70,6 +72,7 @@ export default async function RecruitmentDetailPage({ params }: Props) {
         </form>
       </section>
 
+      {roleDuties ? <section className="rounded-3xl border bg-white p-5 shadow-sm"><h2 className="font-bold text-slate-900">Job Responsibilities · {roleDuties.label}</h2><p className="mt-1 text-sm text-slate-500">Current role template used in recruitment letters.</p><ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-700">{roleDuties.duties.map(duty=><li key={duty}>{duty}</li>)}</ul></section> : null}
       <section className="grid gap-4 lg:grid-cols-2">
         <div className="rounded-3xl border bg-white p-5 shadow-sm">
           <div className="mb-4 flex items-center gap-2"><FileText className="h-5 w-5 text-slate-600" /><h2 className="font-bold">Documents</h2></div>

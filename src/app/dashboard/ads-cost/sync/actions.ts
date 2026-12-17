@@ -628,7 +628,9 @@ export async function syncMetaAdsNow(input: {
 
     return {
       success: result.failureCount === 0 && result.successCount > 0,
-      message: result.message + (result.failureCount ? " " + result.results.filter(row => !row.success).slice(0,3).map(row => row.accountName + ": " + row.message).join(" | ") : ""),
+      message: result.message + " " + result.results.reduce((sum, row) => sum + row.rowsSynced, 0) + " daily rows synced. " +
+        (result.results.some(row => row.success && row.rowsSynced === 0) ? "One or more accounts returned no valid rows; their stored spend is retained. " : "") +
+        (result.failureCount ? result.results.filter(row => !row.success).slice(0,3).map(row => row.accountName + ": " + row.message).join(" | ") : ""),
     };
   } catch (error) {
     return {

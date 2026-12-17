@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { Search } from "lucide-react";
+import { splitMetaSyncRange } from "@/lib/meta-ads/sync-range";
+
+const syncNoticeKey = "oms-meta-sync-notice";
 
 import {
   connectMetaCampaignToExisting,
@@ -445,6 +448,16 @@ export default function AdsCostSyncClient({
         ? "Meta connected. " + flash.accounts + " ad account(s) discovered."
         : ""
   );
+  const [syncProgress, setSyncProgress] = useState("");
+  useEffect(() => {
+    try {
+      const notice = window.sessionStorage.getItem(syncNoticeKey);
+      if (notice) {
+        window.sessionStorage.removeItem(syncNoticeKey);
+        setMessage(notice);
+      }
+    } catch { /* Browser storage is optional. */ }
+  }, []);
   const [syncFrom, setSyncFrom] = useState(from);
   const [syncTo, setSyncTo] = useState(to);
   const [syncAccountId, setSyncAccountId] = useState(selectedAccountId);
@@ -655,13 +668,44 @@ export default function AdsCostSyncClient({
 
   function handleSync() {
     setMessage("");
+    let windows: ReturnType<typeof splitMetaSyncRange>;
+    try {
+      windows = splitMetaSyncRange(syncFrom, syncTo);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Invalid date range.");
+      return;
+    }
     startTransition(async () => {
-      const result = await syncMetaAdsNow({
-        accountId: syncAccountId || undefined,
-        fromDate: syncFrom,
-        toDate: syncTo,
-      });
-      setMessage(result.message);
+      let completed = 0;
+      const notices: string[] = [];
+      for (const range of windows) {
+        setSyncProgress("Syncing " + (completed + 1) + "/" + windows.length +
+          " (" + range.fromDate + " to " + range.toDate + ")...");
+        try {
+          const result = await syncMetaAdsNow({
+            accountId: syncAccountId || undefined,
+            ...range,
+          });
+          if (!result.success) {
+            notices.push(range.fromDate + " to " + range.toDate + ": " + result.message);
+            break;
+          }
+          completed++;
+          if (windows.length === 1 || result.message.includes("no valid rows")) {
+            notices.push(range.fromDate + " to " + range.toDate + ": " + result.message);
+          }
+        } catch {
+          notices.push(range.fromDate + " to " + range.toDate + ": Request failed; retry this period.");
+          break;
+        }
+      }
+      const summary = completed + "/" + windows.length + " date window(s) completed. " +
+        "Saved historical spend is retained. " +
+        (completed < windows.length ? "Retry the failed or remaining dates. " : "") +
+        notices.join(" | ");
+      setSyncProgress("");
+      setMessage(summary);
+      try { window.sessionStorage.setItem(syncNoticeKey, summary); } catch { /* optional */ }
       window.location.assign(
         "/dashboard/ads-cost/sync?from=" +
           encodeURIComponent(syncFrom) +
@@ -826,13 +870,14 @@ export default function AdsCostSyncClient({
       <section className="rounded-3xl border bg-white p-5 shadow-sm">
         <h2 className="text-lg font-semibold text-slate-900">Sync Spend</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Automatic sync runs after 2:00 AM Bangladesh time and re-syncs the last 3 completed days. You can also sync manually.
+          Automatic sync runs after 2:00 AM Bangladesh time and re-syncs the last 3 completed days. Select any historical date range for manual sync; ranges longer than 31 days are processed in batches.
         </p>
 
         <div className="mt-4 grid gap-3 md:grid-cols-4">
           <Field label="From">
             <input
               type="date"
+              disabled={pending}
               value={syncFrom}
               onChange={(event) => setSyncFrom(event.target.value)}
               className="w-full rounded-xl border px-3 py-2.5 text-sm"
@@ -841,6 +886,7 @@ export default function AdsCostSyncClient({
           <Field label="To">
             <input
               type="date"
+              disabled={pending}
               value={syncTo}
               onChange={(event) => setSyncTo(event.target.value)}
               className="w-full rounded-xl border px-3 py-2.5 text-sm"
@@ -848,6 +894,7 @@ export default function AdsCostSyncClient({
           </Field>
           <Field label="Ad Account">
             <select
+              disabled={pending}
               value={syncAccountId}
               onChange={(event) => setSyncAccountId(event.target.value)}
               className="w-full rounded-xl border px-3 py-2.5 text-sm"
@@ -867,10 +914,13 @@ export default function AdsCostSyncClient({
               onClick={handleSync}
               className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
             >
-              {pending ? "Working..." : "Sync Now"}
+              {syncProgress ? "Syncing..." : pending ? "Working..." : "Sync Now"}
             </button>
           </div>
         </div>
+
+        <p className="mt-3 text-sm text-slate-600">Saved spend stays in OMS even if a campaign is deleted or unavailable in Meta. Keep this page open while historical batches sync.</p>
+        {syncProgress ? <p role="status" className="mt-2 text-sm font-medium text-slate-800">{syncProgress}</p> : null}
 
         <form className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
           <input type="hidden" name="from" value={syncFrom} />
@@ -880,7 +930,8 @@ export default function AdsCostSyncClient({
           ) : null}
           <button
             type="submit"
-            className="rounded-lg border px-3 py-1.5 font-medium text-slate-700"
+            disabled={pending}
+            className="rounded-lg border px-3 py-1.5 font-medium text-slate-700 disabled:opacity-50"
           >
             Apply dates to campaign spend
           </button>

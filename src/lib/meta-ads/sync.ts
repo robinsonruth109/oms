@@ -1,21 +1,15 @@
 import { decryptSecret } from "@/lib/shop-settings-crypto";
 import { getCampaignInsights } from "./client";
+import { parseMetaSyncDate as parseDate, META_SYNC_WINDOW_DAYS } from "./sync-range";
 
 type SyncMode = "MANUAL" | "AUTO";
-
-function parseDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Dates must use YYYY-MM-DD.");
-  const date = new Date(value + "T00:00:00.000Z");
-  if (Number.isNaN(date.getTime())) throw new Error("Invalid sync date.");
-  return date;
-}
 
 function validateRange(fromDate: string, toDate: string) {
   const from = parseDate(fromDate);
   const to = parseDate(toDate);
   const days = Math.floor((to.getTime() - from.getTime()) / 86400000) + 1;
   if (days < 1) throw new Error("From date cannot be after To date.");
-  if (days > 31) throw new Error("Meta Ads sync is limited to 31 days per run.");
+  if (days > META_SYNC_WINDOW_DAYS) throw new Error("Meta Ads sync is limited to 31 days per request.");
 }
 
 function metaPurchaseCount(
@@ -81,37 +75,33 @@ async function syncOneAccount(input: {
       toDate: input.toDate,
     });
 
-    const validRows = rows.filter(
-      (row) =>
-        row.campaign_id &&
-        row.campaign_name &&
-        row.date_start &&
-        Number.isFinite(Number(row.spend || 0))
-    );
+    const validRows = rows.filter((row) => {
+      if (!row.campaign_id || !row.date_start || row.spend == null ||
+          String(row.spend).trim() === "" || !Number.isFinite(Number(row.spend)) ||
+          Number(row.spend) < 0) return false;
+      const day = String(row.date_start);
+      try {
+        parseDate(day);
+        return day >= input.fromDate && day <= input.toDate;
+      } catch {
+        return false;
+      }
+    });
     const uniqueCampaigns = new Set(validRows.map((row) => String(row.campaign_id)));
 
-    // Do not use one long interactive transaction here. A Meta sync can
-    // contain many campaign/day rows and remote Railway latency can easily
-    // exceed Prisma's 5-second interactive transaction timeout.
-    //
-    // Instead, clear only this account/date range and rebuild it with
-    // idempotent campaign + daily-spend upserts. A failed run is marked
-    // FAILED and the next manual/automatic sync safely retries the range.
-    await prisma.metaDailySpend.deleteMany({
-      where: {
-        adAccountId: input.account.id,
-        spendDate: {
-          gte: parseDate(input.fromDate),
-          lte: parseDate(input.toDate),
-        },
-      },
-    });
+    // The OMS database is a historical spend archive, not a mirror of the
+    // currently available Meta campaigns. Deleted/archived campaigns,
+    // missing insights and empty responses must NEVER remove saved costs.
+    // Only upsert explicitly returned, valid daily rows by their unique key.
+    // A failed request or partial write can be retried without duplicates or
+    // clearing any previously synced records.
 
-    const campaignIdMap = new Map<string, string>();
+    const campaignIdMap = new Map<string, { id: string; campaignName: string }>();
 
     for (const row of validRows) {
       const metaCampaignId = String(row.campaign_id);
-      const campaignName = String(row.campaign_name);
+      const returnedName = String(row.campaign_name || "").trim();
+      const campaignName = returnedName || "Campaign " + metaCampaignId;
 
       if (!campaignIdMap.has(metaCampaignId)) {
         const campaign = await prisma.metaCampaign.upsert({
@@ -128,18 +118,21 @@ async function syncOneAccount(input: {
             lastSeenAt: new Date(),
           },
           update: {
-            campaignName,
+            ...(returnedName ? { campaignName: returnedName } : {}),
             lastSeenAt: new Date(),
           },
           select: {
             id: true,
+            campaignName: true,
           },
         });
 
-        campaignIdMap.set(metaCampaignId, campaign.id);
+        campaignIdMap.set(metaCampaignId, campaign);
       }
 
-      const campaignId = campaignIdMap.get(metaCampaignId)!;
+      const savedCampaign = campaignIdMap.get(metaCampaignId)!;
+      const campaignId = savedCampaign.id;
+      const nameSnapshot = returnedName || savedCampaign.campaignName;
       const spendDate = parseDate(String(row.date_start));
 
       await prisma.metaDailySpend.upsert({
@@ -154,17 +147,17 @@ async function syncOneAccount(input: {
           adAccountId: input.account.id,
           campaignId,
           spendDate,
-          amountSpent: Number(row.spend || 0),
+          amountSpent: Number(row.spend),
           metaPurchases: metaPurchaseCount(row.actions),
           currency: input.account.currency || "USD",
-          campaignNameSnapshot: campaignName,
+          campaignNameSnapshot: nameSnapshot,
           syncedAt: new Date(),
         },
         update: {
-          amountSpent: Number(row.spend || 0),
+          amountSpent: Number(row.spend),
           metaPurchases: metaPurchaseCount(row.actions),
           currency: input.account.currency || "USD",
-          campaignNameSnapshot: campaignName,
+          campaignNameSnapshot: nameSnapshot,
           syncedAt: new Date(),
         },
       });
@@ -174,7 +167,9 @@ async function syncOneAccount(input: {
       validRows.length +
       " daily campaign spend row(s) synced from Meta for " +
       input.account.name +
-      ".";
+      ". Previously stored spend missing from this response was retained." +
+      (validRows.length === 0 ? " Meta returned no valid rows for this period." : "") +
+      (rows.length > validRows.length ? " " + (rows.length - validRows.length) + " invalid row(s) skipped." : "");
 
     await prisma.$transaction([
       prisma.metaAdsSyncRun.update({

@@ -7,6 +7,7 @@ import {
   getBangladeshDateInputValue,
 } from "@/lib/bangladesh-time";
 import AdsCostPerformanceTable from "./performance-table";
+import { reconcileAdsSpend } from "@/lib/ads-cost/accounting";
 
 const ALL_PAGE_ORDER = "__ALL_PAGE_ORDER__";
 const ALL_WEB_ORDER = "__ALL_WEB_ORDER__";
@@ -561,38 +562,18 @@ export default async function AdsCostReportPage({
     const csvSourceIds =
       selectedSourceIds.length > 0 ? selectedSourceIds : undefined;
 
-    const adsItems = await prisma.adsCostItem.findMany({
-      where: {
-        ...(csvSourceIds
-          ? {
-              sourceId: {
-                in: csvSourceIds,
-              },
-            }
-          : {}),
-        upload: {
-          uploadDate: {
-            gte: fromDate,
-            lte: toDate,
-          },
-        },
-      },
-      include: {
-        productParent: true,
-        source: true,
-        upload: true,
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
+    const csvUploads = await prisma.adsCostUpload.findMany({
+      where: { uploadDate: { gte: fromDate, lte: toDate } },
+      include: { items: { include: { productParent: true, source: true } } },
+      orderBy: [{ uploadDate: "desc" }, { createdAt: "desc" }],
     });
-
-    const parentIds = Array.from(
-      new Set(adsItems.map((item) => item.productParentId))
-    );
-    const csvMappedSourceIds = Array.from(
-      new Set(adsItems.map((item) => item.sourceId))
-    );
+    const adsItems = reconcileAdsSpend([], csvUploads).csv
+      .filter(upload => !adAccountId || upload.scopeKey === adAccountId)
+      .flatMap(upload => upload.items
+        .filter(item => !csvSourceIds || (item.sourceId !== null && csvSourceIds.includes(item.sourceId)))
+        .map(item => ({ ...item, upload })));
+    const parentIds = Array.from(new Set(adsItems.map(item => item.productParentId).filter((id): id is string => Boolean(id))));
+    const csvMappedSourceIds = Array.from(new Set(adsItems.map(item => item.sourceId).filter((id): id is string => Boolean(id))));
 
     const orders =
       parentIds.length && csvMappedSourceIds.length
@@ -648,11 +629,23 @@ export default async function AdsCostReportPage({
     >();
 
     for (const item of adsItems) {
-      const key = `${item.productParentId}__${item.sourceId}__${item.campaignName}`;
       const dateKey = getBangladeshDateInputValue(item.upload.uploadDate);
-      const rate = dollarRateMap.get(dateKey)?.averageRate || 0;
+      const rate = dollarRateMap.get(dateKey)?.averageRate || defaultDollarRate;
       const itemSpendUsd = Number(item.amountSpent);
       const itemSpendBdt = itemSpendUsd * rate;
+      if (!item.productParentId || !item.productParent || !item.sourceId || !item.source) {
+        rows.push({
+          id: "CSV_UNMAPPED__" + item.id,
+          dataSource: "CSV", productParentId: "", parentSku: "Unmapped", parentName: "Mapping required",
+          campaignName: item.campaignName, adAccountName: "CSV Upload · " + dateKey, adAccountId: "",
+          currency: "USD", sourceNames: [], sourceIds: [],
+          spendAmount: itemSpendUsd, spendUsd: itemSpendUsd, spendBdt: itemSpendBdt, dollarRate: rate,
+          purchasePrice: 0, ...buildStatusMetrics([]), costPerOrderBdt: 0, costPerConfirmedBdt: 0,
+          orderIds: [], confirmedOrderIds: [], isGroup: false, metaPurchases: null, children: [],
+        });
+        continue;
+      }
+      const key = `${item.productParentId}__${item.sourceId}__${item.campaignName}`;
 
       const existing = csvMap.get(key);
 
@@ -758,9 +751,7 @@ export default async function AdsCostReportPage({
         </h1>
 
         <p className="mt-1 text-sm text-slate-500">
-          Meta campaign spend matched with OMS orders by mapped Product Parent
-          and Sources. Campaign spend is counted once; mapped Sources are
-          combined for order costing.
+          Select Meta Sync or CSV Upload to review spend. Map imported campaigns in Upload Ads Cost; unmapped CSV rows remain visible and are included in total spend, but have no attributed orders.
         </p>
       </section>
 
@@ -881,6 +872,7 @@ export default async function AdsCostReportPage({
 
       <AdsCostPerformanceTable rows={rows} dataSource={dataSource} />
 
+      {dataSource === "CSV" ? <p className="text-xs text-slate-500">CSV view shows imported snapshots; Profit Margin also reconciles overlaps with Meta by date and account. <a className="font-medium underline" href="/dashboard/ads-cost/upload">Map uploaded campaigns</a>.</p> : null}
       {dataSource === "META" ? (
         <section className="rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900">
           Connected campaigns share one OMS order pool in the parent row, so

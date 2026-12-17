@@ -988,6 +988,9 @@ model AdsCostUpload {
   uploadDate  DateTime
   fileName    String?
   totalAmount Decimal  @db.Decimal(10, 2)
+  // NULL identifies a legacy upload; ALL or an OMS Meta ad-account ID identifies a complete daily CSV snapshot.
+  scopeKey    String?  @db.VarChar(191)
+  contentHash String?  @db.Char(64)
 
   items AdsCostItem[]
 
@@ -995,6 +998,7 @@ model AdsCostUpload {
   updatedAt DateTime @updatedAt
 
   @@index([uploadDate])
+  @@unique([uploadDate, scopeKey])
 }
 
 model AdsCostItem {
@@ -1006,11 +1010,11 @@ model AdsCostItem {
   campaignName String
   amountSpent  Decimal @db.Decimal(10, 2)
 
-  productParentId String
-  productParent   ProductParent @relation(fields: [productParentId], references: [id], onDelete: Restrict)
+  productParentId String?
+  productParent   ProductParent? @relation(fields: [productParentId], references: [id], onDelete: Restrict)
 
-  sourceId String
-  source   OrderSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  sourceId String?
+  source   OrderSource? @relation(fields: [sourceId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

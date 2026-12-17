@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { authOptions } from "@/lib/auth";
+import { reconcileAdsSpend } from "@/lib/ads-cost/accounting";
 import {
   bangladeshDateEndUtc,
   bangladeshDateStartUtc,
@@ -218,7 +219,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   );
   const { prisma } = await import("@/lib/prisma");
 
-  const [sources, couriers, merchants, webhooks, financeRows, dollarRates, adsRowsRaw, salaryProfiles, shopSetting] =
+  const [sources, couriers, merchants, webhooks, financeRows, dollarRates, metaRowsRaw, csvUploads, salaryProfiles, shopSetting] =
     await Promise.all([
       prisma.orderSource.findMany({
         where: { status: true },
@@ -302,6 +303,11 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           },
         },
       }),
+      prisma.adsCostUpload.findMany({
+        where: { uploadDate: { gte: start, lte: end } },
+        orderBy: [{ uploadDate: "asc" }, { createdAt: "desc" }],
+        include: { items: { include: { productParent: { select: { merchantId: true } } } } },
+      }),
       prisma.salaryProfile.findMany({
         include: {
           user: { select: { id: true, name: true, username: true } },
@@ -316,6 +322,30 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     ]);
 
   const defaultDollarRate = numberValue(shopSetting?.defaultDollarRate) || 127.5;
+  const reconciledAds = reconcileAdsSpend(metaRowsRaw, csvUploads);
+  // Normalize CSV campaign rows to the same attribution shape as Meta. Every
+  // saved amount flows into unfiltered P&L, even before product/source mapping.
+  const adsRowsRaw = [
+    ...reconciledAds.meta,
+    ...reconciledAds.csv.flatMap(upload => upload.items.map(item => ({
+      id: "CSV:" + item.id,
+      spendDate: upload.uploadDate,
+      amountSpent: item.amountSpent,
+      currency: "USD",
+      campaignNameSnapshot: item.campaignName,
+      adAccount: { id: "CSV:" + (upload.scopeKey || "LEGACY"), name: "CSV Upload · " + (upload.fileName || getBangladeshDateInputValue(upload.uploadDate)) },
+      campaign: {
+        id: "CSV:" + item.id,
+        mapping: item.productParentId && item.sourceId ? {
+          productParentId: item.productParentId,
+          reportGroupId: null,
+          merchantId: item.productParent?.merchantId || null,
+          merchantAllocations: [],
+          sources: [{ sourceId: item.sourceId }],
+        } : null,
+      },
+    }))),
+  ];
 
   // Profit Margin cohort is shipment-date based. Do not require a webhook:
   // a Pathao settlement sheet can verify a parcel even if callback history is incomplete.
@@ -951,6 +981,8 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     Map<string, ParentCampaignGroup>
   >();
   let adsTotal = 0;
+  let csvAdsTotal = 0;
+  let metaAdsTotal = 0;
   let adsSourceAttributed = 0;
   let unmappedAdsForSource = 0;
 
@@ -978,12 +1010,14 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       const rateRow = dollarByDay.get(day);
       const dailyRate = rateRow && rateRow.usd > 0 ? rateRow.bdt / rateRow.usd : 0;
       const rate = dailyRate > 0 ? dailyRate : defaultDollarRate;
+      if (dailyRate <= 0 && amount > 0) missingRateDays.add(day);
       bdt = amount * rate;
     } else if (amount > 0) {
       unsupportedAdCurrencies.add(currency);
     }
 
     adsTotal += bdt;
+    if (row.id.startsWith("CSV:")) csvAdsTotal += bdt; else metaAdsTotal += bdt;
     let sourceAmount = bdt;
     const mapping = row.campaign.mapping;
 
@@ -1724,6 +1758,9 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       : merchants.find((row) => row.id === merchantId)?.name || "Selected Merchant";
 
   const warnings: string[] = [];
+  if (reconciledAds.excludedMetaRows || reconciledAds.excludedCsvUploads) {
+    warnings.push("Ads cost overlap protection: " + reconciledAds.excludedMetaRows + " Meta daily row(s) and " + reconciledAds.excludedCsvUploads + " overlapping/duplicate legacy CSV upload(s) were excluded. Explicit CSV daily snapshots take precedence for their selected account coverage; legacy CSV is a fallback on days without Meta or a new CSV snapshot.");
+  }
   const unattributedProductAds = Math.max(
     0,
     adsApplied - productAttributedAds
@@ -1731,7 +1768,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   if (unattributedProductAds > 0.01) {
     warnings.push(
       taka(unattributedProductAds) +
-        " of applied Meta spend has no usable Parent Product mapping, so it remains in company P&L but is not assigned to a Parent Code row."
+        " of applied ads spend has no usable Parent Product mapping, so it remains in company P&L but is not assigned to a Parent Code row."
     );
   }
   if (missingCostLines) {
@@ -1750,12 +1787,12 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     warnings.push(
       "Missing USD rate for " +
         Array.from(missingRateDays).sort().join(", ") +
-        "; affected Meta spend is BDT 0 until the dollar rate is entered."
+        "; ads spend uses the configured default dollar rate (Tk " + defaultDollarRate.toFixed(2) + "/USD)."
     );
   }
   if (unsupportedAdCurrencies.size) {
     warnings.push(
-      "Unsupported Meta ad currency: " +
+      "Unsupported ad currency: " +
         Array.from(unsupportedAdCurrencies).sort().join(", ") +
         ". Add a conversion rule before relying on those campaign costs."
     );
@@ -1776,23 +1813,23 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   if (merchantFilterActive) {
     warnings.push(
       selectedMerchant +
-        " filter uses Product Parent ownership for orders. Meta ad cost also respects saved Partial Merchant allocations for the selected Ads Cost period; the Main Merchant receives only the remaining ad spend."
+        " filter uses Product Parent ownership for orders. Ads cost also respects saved Partial Merchant allocations for the selected Ads Cost period; the Main Merchant receives only the remaining ad spend."
     );
   }
   if (sourceId) {
     warnings.push(
-      "Meta ads follow the saved campaign-to-Source mapping. Multi-Source campaigns are split by delivered order count for the mapped parent product in this date range."
+      "Ads costs follow saved campaign-to-Source mappings. Multi-Source campaigns are split by delivered order count for the mapped parent product in this date range."
     );
     if (unmappedAdsForSource > 0) {
       warnings.push(
         taka(unmappedAdsForSource) +
-          " of Meta spend has no campaign Source mapping and is excluded from this Source-filtered view."
+          " of ads spend has no campaign Source mapping and is excluded from this Source-filtered view."
       );
     }
   }
   if (courierId) {
     warnings.push(
-      "Meta campaigns have no courier field. " +
+      "Ad campaigns have no courier field. " +
         (courierAdsShare * 100).toFixed(2) +
         "% of the Source-attributed ad spend is applied to this courier using delivered-revenue share."
     );
@@ -1822,7 +1859,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           <h1 className="text-2xl font-bold text-slate-950">Profit Margin</h1>
           <p className="mt-1 text-sm text-slate-500">
             Daily cohort profit/loss based on invoices submitted to Pathao in the selected period,
-            using their latest verified Pathao outcome, Product Master buying cost, Meta ads,
+            using their latest verified Pathao outcome, Product Master buying cost, Meta and CSV ads,
             salary and daily operating costs.
           </p>
           </div>
@@ -2059,7 +2096,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           <CalcLine label="Pathao COD fee" value={-codFeeCost} />
           <CalcLine label="Pathao delivered courier fee" value={-deliveryCost} />
           <CalcLine label="Pathao returned courier fee" value={-returnCost} />
-          <CalcLine label="Meta Ads cost applied" value={-adsApplied} />
+          <CalcLine label="Ads cost applied (Meta + CSV)" value={-adsApplied} />
           <CalcLine label="Salary cost applied" value={-salaryApplied} />
           <CalcLine label="Daily Costing applied" value={-dailyApplied} />
           <CalcLine label="Office Daily Costing applied" value={-officeApplied} />
@@ -2122,8 +2159,10 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
             <h2 className="text-lg font-bold">Ads Cost · Date Range</h2>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <MiniStat label="Period Meta Spend" value={taka(adsTotal)} />
+            <MiniStat label="Period Ads Spend" value={taka(adsTotal)} />
             <MiniStat label="Applied to Current View" value={taka(adsApplied)} />
+            <MiniStat label="Included Meta Sync" value={taka(metaAdsTotal)} />
+            <MiniStat label="Included CSV Uploads" value={taka(csvAdsTotal)} />
           </div>
           <div className="mt-4 divide-y rounded-2xl border">
             {adsRows.slice(0, 8).map((row) => (
@@ -2142,7 +2181,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
                 </div>
               </div>
             ))}
-            {!adsRows.length ? <p className="px-4 py-6 text-center text-sm text-slate-500">No Meta spend in this date range.</p> : null}
+            {!adsRows.length ? <p className="px-4 py-6 text-center text-sm text-slate-500">No ads spend in this date range.</p> : null}
           </div>
         </div>
 

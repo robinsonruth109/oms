@@ -1,113 +1,33 @@
+import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
+import { authOptions } from "@/lib/auth";
+import { getBangladeshDateInputValue } from "@/lib/bangladesh-time";
 import AdsCostUploadClient from "./upload-client";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-function getLocalDateInputValue(date = new Date()) {
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
-}
-
 export default async function AdsCostUploadPage() {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) redirect("/login");
+  if (session.user.role !== "ADMIN") redirect("/dashboard");
   const { prisma } = await import("@/lib/prisma");
-
-  const [parents, sources, uploads] = await Promise.all([
-    prisma.productParent.findMany({
-      orderBy: {
-        sku: "asc",
-      },
-      select: {
-        id: true,
-        sku: true,
-        name: true,
-      },
-    }),
-
-    prisma.orderSource.findMany({
-      where: {
-        status: true,
-      },
-      orderBy: {
-        name: "asc",
-      },
-      select: {
-        id: true,
-        name: true,
-        type: true,
-      },
-    }),
-
-    prisma.adsCostUpload.findMany({
-      include: {
-        items: {
-          include: {
-            productParent: true,
-            source: true,
-          },
-        },
-      },
-      orderBy: {
-        uploadDate: "desc",
-      },
-    }),
+  const [parents, sources, accounts, uploads] = await Promise.all([
+    prisma.productParent.findMany({ orderBy: { sku: "asc" }, select: { id: true, sku: true, name: true } }),
+    prisma.orderSource.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, type: true } }),
+    prisma.metaAdAccount.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, metaAccountId: true } }),
+    prisma.adsCostUpload.findMany({ include: { items: { orderBy: [{ campaignName: "asc" }, { id: "asc" }] } }, orderBy: [{ uploadDate: "desc" }, { createdAt: "desc" }] }),
   ]);
-
-  const serializedUploads = uploads.map((upload) => ({
-    id: upload.id,
-
-    uploadDate: getLocalDateInputValue(upload.uploadDate),
-
-    fileName: upload.fileName,
-
-    totalAmount: Number(upload.totalAmount),
-
-    createdAt: upload.createdAt.toISOString(),
-
-    items: upload.items.map((item) => ({
-      id: item.id,
-
-      campaignName: item.campaignName,
-
-      amountSpent: Number(item.amountSpent),
-
-      productParent: {
-        id: item.productParent.id,
-        sku: item.productParent.sku,
-        name: item.productParent.name,
-      },
-
-      source: {
-        id: item.source.id,
-        name: item.source.name,
-        type: item.source.type,
-      },
-    })),
-  }));
-
   return (
     <div className="space-y-6">
       <section className="rounded-3xl bg-white p-5 shadow-sm sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-900">
-          Upload Ads Cost
-        </h1>
-
-        <p className="mt-1 text-sm text-slate-500">
-          Upload CSV file and map campaigns with product parent code and source.
-        </p>
+        <h1 className="text-2xl font-bold text-slate-900">Upload Ads Cost</h1>
+        <p className="mt-1 text-sm text-slate-500">Import daily Meta CSV reports, then map saved campaigns by reporting date. Costs flow to Profit Margin even before mapping.</p>
       </section>
-
-      <AdsCostUploadClient
-        parents={parents.map((parent) => ({
-          id: parent.id,
-          sku: parent.sku,
-          name: parent.name,
-        }))}
-        sources={sources.map((source) => ({
-          id: source.id,
-          name: source.name,
-          type: source.type,
-        }))}
-        uploads={serializedUploads}
-      />
+      <AdsCostUploadClient parents={parents} sources={sources} accounts={accounts} uploads={uploads.map(u => ({
+        id: u.id, uploadDate: getBangladeshDateInputValue(u.uploadDate), fileName: u.fileName,
+        scopeKey: u.scopeKey, totalAmount: Number(u.totalAmount),
+        items: u.items.map(i => ({ id: i.id, campaignName: i.campaignName, amountSpent: Number(i.amountSpent), productParentId: i.productParentId, sourceId: i.sourceId })),
+      }))} />
     </div>
   );
 }

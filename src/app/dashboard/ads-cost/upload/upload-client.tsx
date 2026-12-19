@@ -2,14 +2,17 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { deleteAdsCostUpload, saveAdsCostUpload, saveAdsCostMappings } from "./actions";
+import { deleteAdsCostUpload, saveAdsCostUpload, saveAdsCostMappings, connectCsvCampaign, disconnectCsvCampaign } from "./actions";
 
-type Parent = { id: string; sku: string; name: string };
+type Parent = { id: string; sku: string; name: string; merchantId: string | null };
+type Merchant = { id: string; name: string };
+type Target = { id: string; type: "CSV" | "META"; campaignName: string; detail: string; productParentId: string; sourceIds: string[]; reportGroupId: string | null };
 type Source = { id: string; name: string; type: string };
 type Account = { id: string; name: string; metaAccountId: string };
-type Item = { id: string; campaignName: string; amountSpent: number; productParentId: string | null; sourceId: string | null };
+type Item = { id: string; campaignName: string; amountSpent: number; productParentId: string | null; sourceIds: string[]; reportGroupId: string | null; partialMerchantId: string | null; partialAmountUsd: number };
 type Upload = { id: string; uploadDate: string; fileName: string | null; scopeKey: string | null; totalAmount: number; items: Item[] };
-type Draft = { productParentId: string; sourceId: string };
+type Draft = { productParentId: string; sourceIds: string[]; partialMerchantId: string; partialAmountUsd: number };
+const savedDraft = (r: Item): Draft => ({productParentId:r.productParentId||"", sourceIds:r.sourceIds, partialMerchantId:r.partialMerchantId||"", partialAmountUsd:r.partialAmountUsd});
 
 const money = (value: number) => "$ " + Number(value).toFixed(2);
 const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800";
@@ -19,15 +22,15 @@ function ParentPicker({ parents, value, onChange, disabled }: { parents: Parent[
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const current = parents.find(p => p.id === value);
-  const matches = parents.filter(p => (p.sku + " " + p.name).toLowerCase().includes(query.toLowerCase().trim())).slice(0, 35);
+  const matches = parents.filter(p => (p.sku + " " + p.name).toLowerCase().includes(query.toLowerCase().trim()));
   return <div className="relative min-w-[210px]">
-    <button type="button" disabled={disabled} onClick={() => { setOpen(!open); setQuery(""); }} className={field + " text-left"}>
+    <button type="button" disabled={disabled} onClick={() => { setOpen(!open); setQuery(""); }} title={current ? current.sku + " · " + current.name : ""} className={field + " text-left break-words"}>
       {current ? current.sku + " · " + current.name : "Select product parent"}
     </button>
-    {open ? <div className="absolute z-30 mt-1 w-[300px] rounded-xl border bg-white p-2 shadow-xl">
+    {open ? <div className="mt-1 w-full rounded-xl border bg-white p-2 shadow-sm">
       <input autoFocus value={query} onChange={e => setQuery(e.target.value)} className={field} placeholder="Search code or name" />
       <button type="button" className="w-full border-b px-2 py-2 text-left text-xs text-slate-500" onClick={() => { onChange(""); setOpen(false); }}>Clear selection</button>
-      <div className="max-h-48 overflow-y-auto">
+      <div className="max-h-56 overflow-y-auto overscroll-contain">
         {matches.map(p => <button type="button" key={p.id} onClick={() => { onChange(p.id); setOpen(false); }} className="block w-full border-b px-2 py-2 text-left text-xs hover:bg-slate-50"><strong>{p.sku}</strong> · {p.name}</button>)}
         {!matches.length && <p className="p-2 text-xs text-slate-500">No matching products</p>}
       </div>
@@ -35,7 +38,29 @@ function ParentPicker({ parents, value, onChange, disabled }: { parents: Parent[
     </div> : null}
   </div>;
 }
-export default function AdsCostUploadClient({ parents, sources, accounts, uploads }: { parents: Parent[]; sources: Source[]; accounts: Account[]; uploads: Upload[] }) {
+function SourcePicker({sources,value,onChange,disabled}: {sources:Source[];value:string[];onChange:(ids:string[])=>void;disabled:boolean}) {
+  return <div className="max-h-40 min-w-[220px] space-y-2 overflow-y-auto overscroll-contain rounded-xl border p-3">
+    {sources.map(s=><label key={s.id} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={value.includes(s.id)} disabled={disabled} onChange={e=>onChange(e.target.checked?[...value,s.id]:value.filter(id=>id!==s.id))}/><span>{s.name} <span className="text-slate-400">({s.type})</span></span></label>)}
+  </div>;
+}
+function ConnectPicker({row,targets,disabled,onConnect,onDisconnect}: {row:Item;targets:Target[];disabled:boolean;onConnect:(t:Target)=>void;onDisconnect:()=>void}) {
+  const [open,setOpen]=useState(false);
+  const [search,setSearch]=useState("");
+  const members=targets.filter(t=>t.reportGroupId && t.reportGroupId===row.reportGroupId && !(t.type==="CSV"&&t.id===row.id));
+  const matches=targets.filter(t=>!(t.type==="CSV"&&t.id===row.id) && (!row.reportGroupId||t.reportGroupId!==row.reportGroupId) && (t.campaignName+" "+t.detail).toLowerCase().includes(search.toLowerCase()));
+  return <div className="min-w-[240px] max-w-[330px]">
+    {row.reportGroupId?<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+      <strong>Connected campaign group</strong><div className="mt-1">{members.length+1} connected campaigns</div>
+      <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="font-semibold underline" onClick={()=>setOpen(!open)}>{open?"Hide":"View all"}</button><button type="button" disabled={disabled} onClick={onDisconnect} className="text-red-700 underline">Disconnect</button></div>
+      {open?<div className="mt-2 max-h-44 space-y-2 overflow-y-auto overscroll-contain">{members.map(t=><div key={t.type+t.id} className="break-words border-t border-emerald-200 pt-1">{t.campaignName}<p className="text-[10px] opacity-70">{t.type} · {t.detail}</p></div>)}</div>:null}
+    </div>:<><button type="button" disabled={disabled} className={secondary+" w-full"} onClick={()=>{setOpen(!open);setSearch("");}}>Connect existing ad</button>
+      {open?<div className="mt-1 rounded-xl border bg-white p-2">
+        <input autoFocus value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search mapped CSV / Meta ads" className={field}/>
+        <div className="mt-2 max-h-60 overflow-y-auto overscroll-contain">{matches.map(t=><button key={t.type+t.id} type="button" disabled={disabled} onClick={()=>{onConnect(t);setOpen(false);}} className="block w-full break-words border-b p-2 text-left text-xs hover:bg-slate-50 disabled:opacity-50"><strong>{t.campaignName}</strong><p className="mt-1 text-[10px] text-slate-500">{t.type} · {t.detail}</p></button>)}{!matches.length?<p className="p-2 text-xs text-slate-500">No mapped campaigns found.</p>:null}</div>
+      </div>:null}</>}
+  </div>;
+}
+export default function AdsCostUploadClient({ parents, sources, accounts, merchants, metaTargets, uploads }: { parents: Parent[]; sources: Source[]; accounts: Account[]; merchants: Merchant[]; metaTargets: Target[]; uploads: Upload[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [files, setFiles] = useState<File[]>([]);
@@ -51,28 +76,30 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkParent, setBulkParent] = useState("");
-  const [bulkSource, setBulkSource] = useState("");
+  const [bulkSources, setBulkSources] = useState<string[]>([]);
+  const [connectionFilter,setConnectionFilter] = useState("ALL");
   const scopeLabel = (key: string | null) => key === "ALL" ? "All accounts" : key ? accounts.find(a => a.id === key)?.name || "Saved ad account" : "Legacy CSV · fallback";
   const allRows = useMemo(() => uploads.flatMap(u => u.items.map(i => ({ ...i, date: u.uploadDate, fileName: u.fileName, scopeKey: u.scopeKey }))), [uploads]);
+  const targets: Target[] = [...metaTargets,...allRows.filter(r=>r.productParentId && r.sourceIds.length).map(r=>({id:r.id,type:"CSV" as const,campaignName:r.campaignName,detail:r.date+" · "+(r.fileName||"CSV"),productParentId:r.productParentId!,sourceIds:r.sourceIds,reportGroupId:r.reportGroupId}))];
   const dates = useMemo(() => [...new Set(uploads.map(u => u.uploadDate))], [uploads]);
   const datedRows = allRows.filter(r => !date || r.date === date);
   const filtered = datedRows.filter(r => {
-    const mapped = Boolean(r.productParentId && r.sourceId);
-    return (status === "ALL" || (status === "MAPPED" ? mapped : !mapped)) && (!search || (r.campaignName + " " + (r.fileName || "")).toLowerCase().includes(search.toLowerCase()));
+    const mapped = Boolean(r.productParentId && r.sourceIds.length);
+    return (connectionFilter==="ALL" || (connectionFilter==="CONNECTED" ? Boolean(r.reportGroupId) : !r.reportGroupId)) && (status === "ALL" || (status === "MAPPED" ? mapped : !mapped)) && (!search || (r.campaignName + " " + (r.fileName || "")).toLowerCase().includes(search.toLowerCase()));
   });
   const pageSize = 35;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const activePage = Math.min(page, pages);
   const visible = filtered.slice((activePage - 1) * pageSize, activePage * pageSize);
   const selectedSet = new Set(selected);
-  const unmapped = datedRows.filter(r => !r.productParentId || !r.sourceId);
-  const draftFor = (r: Item): Draft => drafts[r.id] || { productParentId: r.productParentId || "", sourceId: r.sourceId || "" };
+  const unmapped = datedRows.filter(r => !r.productParentId || !r.sourceIds.length);
+  const draftFor = (r: Item): Draft => drafts[r.id] || savedDraft(r);
   function edit(r: Item, patch: Partial<Draft>) {
-    setDrafts(prev => ({ ...prev, [r.id]: { ...(prev[r.id] || { productParentId: r.productParentId || "", sourceId: r.sourceId || "" }), ...patch } }));
+    setDrafts(prev => ({ ...prev, [r.id]: { ...(prev[r.id] || savedDraft(r)), ...patch } }));
   }
   function uploadFiles() {
     if (!files.length || !scopeKey) return;
-    if (!window.confirm("These CSV files must be COMPLETE daily reports for the selected account coverage. They take precedence over Meta for that scope/date in Profit Margin. Continue?")) return;
+    if (!window.confirm("Different files on the same date are added together. CSV covers the selected account/day instead of Meta spend. Check that the files do not contain overlapping spend. Continue?")) return;
     const batch = [...files];
     setNotice([]);
     startTransition(async () => {
@@ -93,6 +120,7 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
       setFiles([]);
       setInputKey(k => k + 1);
       setStatus("UNMAPPED");
+      setConnectionFilter("ALL");
       setDate("");
       setPage(1);
       router.refresh();
@@ -101,7 +129,7 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
   function handleSaveMappings() {
     const changes = Object.entries(drafts).map(([id, d]) => ({ id, ...d }));
     if (!changes.length) return;
-    if (changes.some(d => Boolean(d.productParentId) !== Boolean(d.sourceId))) { setNotice(["Choose both Product Parent and Source for each edited campaign, or clear both."]); return; }
+    if (changes.some(d => Boolean(d.productParentId) !== Boolean(d.sourceIds.length))) { setNotice(["Choose Product Parent and at least one Source for each edited campaign, or clear both."]); return; }
     startTransition(async () => {
       try {
         const result = await saveAdsCostMappings(changes);
@@ -111,8 +139,8 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
     });
   }
   function applyBulkMapping() {
-    if (!bulkParent || !bulkSource || !selected.length) return;
-    setDrafts(prev => ({ ...prev, ...Object.fromEntries(selected.map(id => [id, { productParentId: bulkParent, sourceId: bulkSource }])) }));
+    if (!bulkParent || !bulkSources.length || !selected.length) return;
+    setDrafts(prev => ({ ...prev, ...Object.fromEntries(selected.map(id => [id, { productParentId: bulkParent, sourceIds: bulkSources, partialMerchantId:"", partialAmountUsd:0 }])) }));
   }
   function handleDelete(id: string) {
     if (!window.confirm("Delete this date's uploaded file and its mapping? Profit Margin will be recalculated using remaining data.")) return;
@@ -127,17 +155,26 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
       }
     });
   }
-  const sourceSelect = (value: string, onChange: (v: string) => void) => <select value={value} disabled={pending} onChange={e => onChange(e.target.value)} className={field}><option value="">Select source</option>{sources.map(s => <option key={s.id} value={s.id}>{s.name} ({s.type})</option>)}</select>;
+  function handleConnect(row: Item,target: Target) {
+    if (drafts[row.id]) {setNotice(["Save this campaign's mapping before connecting."]);return;}
+    if (!window.confirm("Connect with " + target.campaignName + "? Unmapped campaign will inherit its mapping.")) return;
+    startTransition(async()=>{const result=await connectCsvCampaign({itemId:row.id,targetId:target.id,targetType:target.type});setNotice([result.message]);if(result.success)router.refresh();});
+  }
+  function handleDisconnect(row: Item) {
+    if (!window.confirm("Disconnect this campaign from its group? Spend and mapping will remain.")) return;
+    startTransition(async()=>{const result=await disconnectCsvCampaign(row.id);setNotice([result.message]);if(result.success)router.refresh();});
+  }
+
 
   return <div className="space-y-6">
     <section className="rounded-3xl border bg-white p-5 shadow-sm">
       <h2 className="mb-3 text-lg font-semibold">Bulk CSV Upload</h2>
       <div className="grid gap-3 md:grid-cols-3">
         <label className="space-y-1 text-sm font-medium">CSV files<input key={inputKey} type="file" accept=".csv,text/csv" multiple disabled={pending} onChange={e => setFiles(Array.from(e.target.files || []))} className={field} /></label>
-        <label className="space-y-1 text-sm font-medium">Ad account coverage<select value={scopeKey} disabled={pending} onChange={e => setScopeKey(e.target.value)} className={field}><option value="">Choose report coverage</option><option value="ALL">All accounts · complete daily report</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name} ({a.metaAccountId})</option>)}</select></label>
+        <label className="space-y-1 text-sm font-medium">Ad account coverage<select value={scopeKey} disabled={pending} onChange={e => setScopeKey(e.target.value)} className={field}><option value="">Choose report coverage</option><option value="ALL">All accounts / combined reports</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name} ({a.metaAccountId})</option>)}</select></label>
         <label className="space-y-1 text-sm font-medium">Fallback date (only if CSV has no date)<input type="date" value={fallbackDate} disabled={pending} onChange={e => setFallbackDate(e.target.value)} className={field} /></label>
       </div>
-      <p className="mt-3 text-xs text-slate-500">Reporting starts/ends determine each day. Export daily breakdown in USD. Each CSV must cover the full day for its chosen account(s); overlapping snapshots are rejected, and identical re-uploads are skipped. CSV overrides overlapping Meta cost in Profit Margin, not added twice.</p>
+      <p className="mt-3 text-xs text-slate-500">Reporting starts/ends determine each day. Export daily breakdown in USD. Different files for the same date/account are accepted and added together. Identical re-uploads are skipped. CSV takes precedence over Meta for the selected account/day; do not upload overlapping CSV spend.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={pending || !files.length || !scopeKey} onClick={uploadFiles} className={primary}>{progress || "Upload " + files.length + " file(s)"}</button>{files.length ? <span className="text-sm text-slate-500">{files.map(f => f.name).join(", ")}</span> : null}</div>
       {notice.length ? <div role="status" className="mt-4 space-y-1 rounded-xl bg-slate-100 p-3 text-sm">{notice.map((n,i) => <p key={i}>{n}</p>)}</div> : null}
     </section>
@@ -149,19 +186,30 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
           <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Raw uploaded spend</p><strong className="text-xl">{money(datedRows.reduce((sum,r) => sum+r.amountSpent,0))}</strong></div>
           <div className="rounded-xl bg-amber-50 p-3"><p className="text-xs text-amber-800">Unmapped spend · {unmapped.length} rows</p><strong className="text-xl">{money(unmapped.reduce((sum,r) => sum+r.amountSpent,0))}</strong></div>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
           <select aria-label="Reporting date" className={field} value={date} onChange={e => {setDate(e.target.value);setPage(1);setSelected([]);}}><option value="">All reporting dates</option>{dates.map(d => <option key={d} value={d}>{d}</option>)}</select>
           <select aria-label="Mapping status" className={field} value={status} onChange={e=>{setStatus(e.target.value);setPage(1);setSelected([]);}}><option value="UNMAPPED">Unmapped</option><option value="MAPPED">Mapped</option><option value="ALL">All campaigns</option></select>
+          <select aria-label="Connection status" value={connectionFilter} onChange={e=>{setConnectionFilter(e.target.value);setPage(1);setSelected([]);}} className={field}><option value="ALL">All connections</option><option value="CONNECTED">Connected Ads</option><option value="NOT_CONNECTED">Not Connected</option></select>
           <input aria-label="Search campaigns" value={search} onChange={e=>{setSearch(e.target.value);setPage(1);setSelected([]);}} placeholder="Search campaign or file…" className={field}/>
         </div>
-        {selected.length ? <div className="grid items-center gap-2 rounded-xl border bg-slate-50 p-3 md:grid-cols-4"><span className="text-sm font-medium">{selected.length} rows selected</span><ParentPicker parents={parents} value={bulkParent} onChange={setBulkParent} disabled={pending}/>{sourceSelect(bulkSource,setBulkSource)}<button type="button" disabled={pending || !bulkParent || !bulkSource} onClick={applyBulkMapping} className={secondary}>Apply to selected</button></div> : null}
+        {selected.length ? <div className="grid items-center gap-2 rounded-xl border bg-slate-50 p-3 md:grid-cols-4"><span className="text-sm font-medium">{selected.length} rows selected</span><ParentPicker parents={parents} value={bulkParent} onChange={setBulkParent} disabled={pending}/><SourcePicker sources={sources} value={bulkSources} onChange={setBulkSources} disabled={pending}/><button type="button" disabled={pending || !bulkParent || !bulkSources.length} onClick={applyBulkMapping} className={secondary}>Apply to selected</button></div> : null}
       </div>
-      <div className="overflow-x-auto pb-32">
-        <table className="w-full min-w-[970px] text-left text-sm">
-          <thead className="border-y bg-slate-50 text-xs text-slate-600"><tr><th className="p-3"><input aria-label="Select visible campaigns" type="checkbox" checked={visible.length > 0 && visible.every(r=>selectedSet.has(r.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...visible.map(r=>r.id)])]:prev.filter(id=>!visible.some(r=>r.id===id)))}/></th>{["Reporting date","Campaign / Account","USD spend","Product Parent","Source","Action"].map(t=><th key={t} className="p-3 font-semibold">{t}</th>)}</tr></thead>
+      <div className="max-h-[70vh] overflow-auto overscroll-contain">
+        <table className="w-full min-w-[1530px] table-fixed text-left text-sm">
+          <colgroup><col className="w-[320px]"/><col className="w-[100px]"/><col className="w-[260px]"/><col className="w-[240px]"/><col className="w-[250px]"/><col className="w-[290px]"/><col className="w-[100px]"/></colgroup>
+          <thead className="sticky top-0 z-20 border-y bg-slate-50 text-xs text-slate-600"><tr><th className="sticky left-0 z-30 bg-slate-50 p-3"><label className="flex items-center gap-2"><input type="checkbox" aria-label="Select visible campaigns" checked={visible.length>0&&visible.every(r=>selectedSet.has(r.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...visible.map(r=>r.id)])]:prev.filter(id=>!visible.some(r=>r.id===id)))}/>Campaign / Date / Account</label></th>{["Spend","Product Parent","Merchant","Sources (multiple)","Connect existing ad","Action"].map(t=><th key={t} className="p-3 font-semibold">{t}</th>)}</tr></thead>
           <tbody>{visible.map(r=>{
             const d=draftFor(r);
-            return <tr key={r.id} className="border-b align-top"><td className="p-3"><input aria-label={"Select "+r.campaignName} type="checkbox" checked={selectedSet.has(r.id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.id]:prev.filter(id=>id!==r.id))}/></td><td className="whitespace-nowrap p-3">{r.date}</td><td className="max-w-[340px] p-3"><p className="font-medium">{r.campaignName}</p><p className="mt-1 text-xs text-slate-500">{scopeLabel(r.scopeKey)} · {r.fileName}</p></td><td className="whitespace-nowrap p-3 font-semibold">{money(r.amountSpent)}</td><td className="p-3"><ParentPicker parents={parents} value={d.productParentId} disabled={pending} onChange={id=>edit(r,{productParentId:id})}/></td><td className="min-w-[190px] p-3">{sourceSelect(d.sourceId,id=>edit(r,{sourceId:id}))}</td><td className="p-3"><button type="button" disabled={pending} onClick={()=>edit(r,{productParentId:"",sourceId:""})} className={secondary}>Unmap</button>{drafts[r.id] ? <p className="mt-1 text-xs text-amber-700">Unsaved</p>:null}</td></tr>;
+            const owner=parents.find(p=>p.id===d.productParentId)?.merchantId||null;
+            return <tr key={r.id} className="border-b align-top">
+              <td className="sticky left-0 z-10 border-r bg-white p-3"><div className="flex items-start gap-2"><input aria-label={"Select "+r.campaignName} type="checkbox" checked={selectedSet.has(r.id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.id]:prev.filter(id=>id!==r.id))}/><div className="min-w-0"><p className="break-words font-semibold">{r.campaignName}</p><p className="mt-1 break-words text-xs text-slate-500">{r.date} · {scopeLabel(r.scopeKey)} · {r.fileName}</p></div></div></td>
+              <td className="whitespace-nowrap p-3 font-semibold">{money(r.amountSpent)}</td>
+              <td className="p-3"><ParentPicker parents={parents} value={d.productParentId} disabled={pending} onChange={id=>edit(r,{productParentId:id,partialMerchantId:"",partialAmountUsd:0})}/></td>
+              <td className="p-3"><div className="rounded-xl border p-2 text-xs"><strong>{owner?merchants.find(m=>m.id===owner)?.name||"Merchant":"OMS (Default)"}</strong><p className="mt-1 text-slate-500">Main merchant is the product owner.</p><label className="mt-3 block text-[11px] font-medium text-slate-500">Partial merchant<select disabled={pending||!d.productParentId} value={d.partialMerchantId} onChange={e=>edit(r,{partialMerchantId:e.target.value,partialAmountUsd:e.target.value?d.partialAmountUsd:0})} className={field+" mt-1"}><option value="">No partial merchant</option>{merchants.filter(m=>m.id!==owner).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><input type="number" min={0} max={r.amountSpent} step="0.01" aria-label="Partial merchant USD amount" disabled={pending||!d.partialMerchantId} value={d.partialAmountUsd||""} onChange={e=>edit(r,{partialAmountUsd:Number(e.target.value)})} placeholder="0.00" className={field+" mt-2"}/><p className="mt-2 text-slate-500">Main remainder: <strong>{money(Math.max(0,r.amountSpent-d.partialAmountUsd))}</strong></p></div></td>
+              <td className="p-3"><SourcePicker sources={sources} value={d.sourceIds} onChange={ids=>edit(r,{sourceIds:ids})} disabled={pending}/></td>
+              <td className="p-3"><ConnectPicker row={r} targets={targets} disabled={pending||Boolean(drafts[r.id])} onConnect={target=>handleConnect(r,target)} onDisconnect={()=>handleDisconnect(r)}/></td>
+              <td className="p-3"><button type="button" disabled={pending} onClick={()=>edit(r,{productParentId:"",sourceIds:[],partialMerchantId:"",partialAmountUsd:0})} className={secondary}>Unmap</button>{drafts[r.id]?<p className="mt-1 text-xs text-amber-700">Unsaved</p>:null}</td>
+            </tr>;
           })}{!visible.length?<tr><td colSpan={7} className="p-8 text-center text-slate-500">No campaign rows match this filter.</td></tr>:null}</tbody>
         </table>
       </div>
@@ -169,7 +217,7 @@ export default function AdsCostUploadClient({ parents, sources, accounts, upload
     </section>
     <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
       <h2 className="border-b p-5 text-lg font-semibold">Uploaded Files</h2>
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Date","File","Coverage","Campaigns","Unmapped","Amount","Action"].map(t=><th key={t} className="p-3 text-xs font-medium text-slate-500">{t}</th>)}</tr></thead><tbody>{uploads.filter(u=>!date||u.uploadDate===date).map(u=><tr key={u.id} className="border-b"><td className="p-3">{u.uploadDate}</td><td className="p-3">{u.fileName || "N/A"}</td><td className="p-3">{scopeLabel(u.scopeKey)}</td><td className="p-3">{u.items.length}</td><td className="p-3">{u.items.filter(i=>!i.productParentId||!i.sourceId).length}</td><td className="p-3 font-medium">{money(u.totalAmount)}</td><td className="p-3"><button type="button" disabled={pending} onClick={()=>{setDate(u.uploadDate);setSearch(u.fileName||"");setStatus("ALL");setPage(1);}} className={secondary}>Map</button>{" "}<button type="button" disabled={pending} onClick={()=>handleDelete(u.id)} className="rounded-lg border border-red-200 px-3 py-2 text-red-600 disabled:opacity-50">Delete</button></td></tr>)}</tbody></table></div>
+      <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Date","File","Coverage","Campaigns","Unmapped","Amount","Action"].map(t=><th key={t} className="p-3 text-xs font-medium text-slate-500">{t}</th>)}</tr></thead><tbody>{uploads.filter(u=>!date||u.uploadDate===date).map(u=><tr key={u.id} className="border-b"><td className="p-3">{u.uploadDate}</td><td className="p-3">{u.fileName || "N/A"}</td><td className="p-3">{scopeLabel(u.scopeKey)}</td><td className="p-3">{u.items.length}</td><td className="p-3">{u.items.filter(i=>!i.productParentId||!i.sourceIds.length).length}</td><td className="p-3 font-medium">{money(u.totalAmount)}</td><td className="p-3"><button type="button" disabled={pending} onClick={()=>{setDate(u.uploadDate);setSearch(u.fileName||"");setStatus("ALL");setPage(1);}} className={secondary}>Map</button>{" "}<button type="button" disabled={pending} onClick={()=>handleDelete(u.id)} className="rounded-lg border border-red-200 px-3 py-2 text-red-600 disabled:opacity-50">Delete</button></td></tr>)}</tbody></table></div>
     </section>
   </div>;
 }

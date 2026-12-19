@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 
 import { authOptions } from "@/lib/auth";
-import { reconcileAdsSpend } from "@/lib/ads-cost/accounting";
+import { reconcileAdsSpend, csvSourceIds } from "@/lib/ads-cost/accounting";
 import {
   bangladeshDateEndUtc,
   bangladeshDateStartUtc,
@@ -306,7 +306,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       prisma.adsCostUpload.findMany({
         where: { uploadDate: { gte: start, lte: end } },
         orderBy: [{ uploadDate: "asc" }, { createdAt: "desc" }],
-        include: { items: { include: { productParent: { select: { merchantId: true } } } } },
+        include: { items: { include: { productParent: { select: { merchantId: true } }, sources: { select: { sourceId: true } } } } },
       }),
       prisma.salaryProfile.findMany({
         include: {
@@ -336,12 +336,12 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       adAccount: { id: "CSV:" + (upload.scopeKey || "LEGACY"), name: "CSV Upload · " + (upload.fileName || getBangladeshDateInputValue(upload.uploadDate)) },
       campaign: {
         id: "CSV:" + item.id,
-        mapping: item.productParentId && item.sourceId ? {
+        mapping: item.productParentId && csvSourceIds(item).length ? {
           productParentId: item.productParentId,
-          reportGroupId: null,
+          reportGroupId: item.reportGroupId,
           merchantId: item.productParent?.merchantId || null,
-          merchantAllocations: [],
-          sources: [{ sourceId: item.sourceId }],
+          merchantAllocations: item.partialMerchantId && Number(item.partialAmountUsd)>0 ? [{ merchantId:item.partialMerchantId, amountUsd:item.partialAmountUsd }] : [],
+          sources: csvSourceIds(item).map(sourceId=>({sourceId})),
         } : null,
       },
     }))),
@@ -1076,7 +1076,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
             totalCount > 0
               ? counts[selectedIndex] / totalCount
               : 1 / mappedSourceIds.length;
-          sourceAmount = bdt * sourceShare;
+          sourceAmount *= sourceShare;
         }
       }
     }
@@ -1759,7 +1759,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
 
   const warnings: string[] = [];
   if (reconciledAds.excludedMetaRows || reconciledAds.excludedCsvUploads) {
-    warnings.push("Ads cost overlap protection: " + reconciledAds.excludedMetaRows + " Meta daily row(s) and " + reconciledAds.excludedCsvUploads + " overlapping/duplicate legacy CSV upload(s) were excluded. Explicit CSV daily snapshots take precedence for their selected account coverage; legacy CSV is a fallback on days without Meta or a new CSV snapshot.");
+    warnings.push("Ads cost overlap protection: " + reconciledAds.excludedMetaRows + " Meta daily row(s) and " + reconciledAds.excludedCsvUploads + " overlapping/duplicate legacy CSV upload(s) were excluded. Distinct CSV files are added; their selected account/day takes precedence over Meta. Legacy CSV is a fallback on uncovered days.");
   }
   const unattributedProductAds = Math.max(
     0,

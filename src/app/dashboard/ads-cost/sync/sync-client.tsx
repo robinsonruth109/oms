@@ -288,7 +288,7 @@ function CampaignConnectionPicker({
           candidate.account.name.toLowerCase().includes(q) ||
           candidate.metaCampaignId.toLowerCase().includes(q)
       )
-      .slice(0, 12);
+      ;
   }, [campaign, campaigns, query]);
 
   if (!campaign.mapping) {

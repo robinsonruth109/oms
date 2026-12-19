@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { syncMetaAdsRange } from "@/lib/meta-ads/sync";
+import { cleanupAdsReportGroup } from "@/lib/ads-cost/report-groups";
 
 type ActionResult = {
   success: boolean;
@@ -45,26 +46,7 @@ function mappingSignature(
 }
 
 async function cleanupReportGroup(groupId: string | null | undefined) {
-  const id = String(groupId || "").trim();
-  if (!id) return;
-
-  const mappings = await prisma.metaCampaignMapping.findMany({
-    where: { reportGroupId: id },
-    select: { id: true },
-  });
-
-  if (mappings.length > 1) return;
-
-  if (mappings.length === 1) {
-    await prisma.metaCampaignMapping.update({
-      where: { id: mappings[0].id },
-      data: { reportGroupId: null },
-    });
-  }
-
-  await prisma.metaCampaignReportGroup.deleteMany({
-    where: { id },
-  });
+  await cleanupAdsReportGroup(groupId);
 }
 
 export async function saveMetaCampaignMapping(input: {
@@ -100,11 +82,13 @@ export async function saveMetaCampaignMapping(input: {
     if (!campaign || !parent || sourceCount !== sourceIds.length) {
       return { success: false, message: "Campaign, Product Parent, or Source is invalid." };
     }
+    const existing = await prisma.metaCampaignMapping.findUnique({where:{campaignId},include:{sources:true}});
+    const detach = Boolean(existing?.reportGroupId) && mappingSignature(existing!.productParentId, existing!.sources.map(s=>s.sourceId), existing!.merchantId) !== mappingSignature(productParentId,sourceIds,merchantId);
     await prisma.$transaction(async (tx) => {
       const mapping = await tx.metaCampaignMapping.upsert({
         where: { campaignId },
         create: { campaignId, productParentId, merchantId },
-        update: { productParentId, merchantId },
+        update: { productParentId, merchantId, ...(detach?{reportGroupId:null}:{}) },
       });
 
       await tx.metaCampaignSource.deleteMany({
@@ -120,8 +104,10 @@ export async function saveMetaCampaignMapping(input: {
       });
     });
 
+    if(detach) await cleanupReportGroup(existing?.reportGroupId);
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
     return {
       success: true,
       message: "Campaign mapping saved. Meta spend remains one amount; sources are merged only for order calculations.",
@@ -363,6 +349,7 @@ export async function saveMetaCampaignMappings(input: {
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
     revalidatePath("/dashboard/profit-margin");
 
     return {
@@ -490,6 +477,7 @@ export async function connectMetaCampaignToExisting(input: {
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
 
     return {
       success: true,
@@ -543,6 +531,7 @@ export async function disconnectMetaCampaignReportGroup(
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
 
     return {
       success: true,
@@ -568,12 +557,15 @@ export async function removeMetaCampaignMapping(
     const id = String(campaignId || "").trim();
     if (!id) return { success: false, message: "Campaign ID is required." };
 
+    const mapping = await prisma.metaCampaignMapping.findUnique({where:{campaignId:id},select:{reportGroupId:true}});
     await prisma.metaCampaignMapping.deleteMany({
       where: { campaignId: id },
     });
+    await cleanupReportGroup(mapping?.reportGroupId);
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
     return { success: true, message: "Campaign mapping removed." };
   } catch (error) {
     return {
@@ -597,6 +589,7 @@ export async function toggleMetaAdAccount(
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
     return {
       success: true,
       message: enabled ? "Ad account enabled." : "Ad account disabled.",
@@ -665,6 +658,7 @@ export async function disconnectMetaConnection(
 
     revalidatePath("/dashboard/ads-cost/sync");
     revalidatePath("/dashboard/ads-cost/report");
+    revalidatePath("/dashboard/ads-cost/upload");
     return {
       success: true,
       message: "Meta connection disconnected. Historical spend and mappings were kept.",

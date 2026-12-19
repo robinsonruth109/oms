@@ -91,6 +91,7 @@ export default async function AdsCostSyncPage({ searchParams }: PageProps) {
               },
               reportGroup: {
                 include: {
+                  csvItems: { select: {id:true,campaignName:true} },
                   mappings: {
                     include: {
                       campaign: {
@@ -172,13 +173,10 @@ export default async function AdsCostSyncPage({ searchParams }: PageProps) {
                   }
                 : null,
             reportGroupId: mapping.reportGroupId,
-            linkedCampaigns:
-              mapping.reportGroup?.mappings
-                .filter((item) => item.campaignId !== campaign.id)
-                .map((item) => ({
-                  id: item.campaign.id,
-                  campaignName: item.campaign.campaignName,
-                })) || [],
+            linkedCampaigns: [
+              ...(mapping.reportGroup?.mappings.filter(item=>item.campaignId!==campaign.id).map(item=>({id:item.campaign.id,campaignName:item.campaign.campaignName})) || []),
+              ...(mapping.reportGroup?.csvItems.map(item=>({id:"CSV:"+item.id,campaignName:item.campaignName+" (CSV)"})) || []),
+            ],
           }
         : null,
     };

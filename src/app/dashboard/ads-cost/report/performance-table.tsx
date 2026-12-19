@@ -11,7 +11,7 @@ type ReportChildRow = {
   spendAmount: number;
   spendBdt: number;
   dollarRate: number;
-  metaPurchases: number;
+  metaPurchases: number | null;
 };
 
 type ReportRow = {
@@ -207,7 +207,7 @@ export default function AdsCostPerformanceTable({
                             {child.campaignName}
                           </p>
                           <p className="mt-1 text-xs text-slate-400">
-                            Individual Meta campaign
+                            Individual campaign
                           </p>
                         </td>
                         <td className="px-5 py-4 text-sm text-slate-700">
@@ -220,7 +220,7 @@ export default function AdsCostPerformanceTable({
                           Same group mapping
                         </td>
                         <Dash /><Dash /><Dash /><Dash />
-                        <Td center>{metaCount(child.metaPurchases)}</Td>
+                        <Td center>{child.metaPurchases == null ? "—" : metaCount(child.metaPurchases)}</Td>
                         <Dash />
                         <Td center>
                           {child.dollarRate > 0

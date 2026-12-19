@@ -10,7 +10,7 @@ type UploadLike = {
 type MetaLike = { spendDate: Date; adAccount: { id: string } };
 
 // A CSV snapshot represents the complete day for the selected scope.
-// An explicit all-account snapshot supersedes all Meta spend that day;
+// Distinct CSV files for a scope/day are additive. An all-account CSV supersedes all Meta spend that day;
 // an account snapshot supersedes only that account/day. Never sum overlapping
 // CSV + Meta totals. Legacy uploads lack scope: use them only on uncovered days
 // and deduplicate identical daily row multisets.
@@ -28,7 +28,7 @@ export function reconcileAdsSpend<M extends MetaLike, U extends UploadLike>(meta
   const keptCsv = uploads.filter(upload => {
     const day = getBangladeshDateInputValue(upload.uploadDate);
     const scopes = scopesByDay.get(day);
-    if (upload.scopeKey) return !scopes?.has(ALL_AD_ACCOUNTS) || upload.scopeKey === ALL_AD_ACCOUNTS;
+    if (upload.scopeKey) return true;
     if (scopes?.size || metaDays.has(day)) return false;
     const key = day + ":" + spendSignature(upload.items);
     if (seenLegacy.has(key)) return false;
@@ -40,4 +40,14 @@ export function reconcileAdsSpend<M extends MetaLike, U extends UploadLike>(meta
     return !scopes?.has(ALL_AD_ACCOUNTS) && !scopes?.has(row.adAccount.id);
   });
   return { meta: keptMeta, csv: keptCsv, excludedMetaRows: meta.length - keptMeta.length, excludedCsvUploads: uploads.length - keptCsv.length };
+}
+
+// An existing legacy mapping uses sourceId; new mappings store every selected
+// Source in the relation and keep sourceId as a compatibility pointer.
+export function csvSourceIds(item: { sourceId: string | null; sources?: readonly { sourceId: string }[] }) {
+  const ids = item.sources?.length ? item.sources.map(s => s.sourceId) : item.sourceId ? [item.sourceId] : [];
+  return [...new Set(ids)].sort();
+}
+export function csvMappingSignature(parentId: string | null, sources: readonly string[], merchantId: string | null = null) {
+  return JSON.stringify([parentId || "", merchantId || "", [...new Set(sources)].sort()]);
 }

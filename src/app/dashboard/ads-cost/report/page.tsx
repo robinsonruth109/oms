@@ -7,7 +7,7 @@ import {
   getBangladeshDateInputValue,
 } from "@/lib/bangladesh-time";
 import AdsCostPerformanceTable from "./performance-table";
-import { reconcileAdsSpend } from "@/lib/ads-cost/accounting";
+import { reconcileAdsSpend, csvSourceIds } from "@/lib/ads-cost/accounting";
 
 const ALL_PAGE_ORDER = "__ALL_PAGE_ORDER__";
 const ALL_WEB_ORDER = "__ALL_WEB_ORDER__";
@@ -31,7 +31,7 @@ type ReportChildRow = {
   spendAmount: number;
   spendBdt: number;
   dollarRate: number;
-  metaPurchases: number;
+  metaPurchases: number | null;
 };
 
 type ReportRow = {
@@ -559,21 +559,21 @@ export default async function AdsCostReportPage({
       });
     }
   } else {
-    const csvSourceIds =
+    const csvSelectedSourceIds =
       selectedSourceIds.length > 0 ? selectedSourceIds : undefined;
 
     const csvUploads = await prisma.adsCostUpload.findMany({
       where: { uploadDate: { gte: fromDate, lte: toDate } },
-      include: { items: { include: { productParent: true, source: true } } },
+      include: { items: { include: { productParent: true, source: true, sources: { include: { source: true } } } } },
       orderBy: [{ uploadDate: "desc" }, { createdAt: "desc" }],
     });
     const adsItems = reconcileAdsSpend([], csvUploads).csv
       .filter(upload => !adAccountId || upload.scopeKey === adAccountId)
       .flatMap(upload => upload.items
-        .filter(item => !csvSourceIds || (item.sourceId !== null && csvSourceIds.includes(item.sourceId)))
+        .filter(item => !csvSelectedSourceIds || csvSourceIds(item).some(id=>csvSelectedSourceIds.includes(id)))
         .map(item => ({ ...item, upload })));
     const parentIds = Array.from(new Set(adsItems.map(item => item.productParentId).filter((id): id is string => Boolean(id))));
-    const csvMappedSourceIds = Array.from(new Set(adsItems.map(item => item.sourceId).filter((id): id is string => Boolean(id))));
+    const csvMappedSourceIds = Array.from(new Set(adsItems.flatMap(item => csvSourceIds(item))));
 
     const orders =
       parentIds.length && csvMappedSourceIds.length
@@ -614,30 +614,20 @@ export default async function AdsCostReportPage({
           })
         : [];
 
-    const csvMap = new Map<
-      string,
-      {
-        productParentId: string;
-        parentSku: string;
-        parentName: string;
-        sourceId: string;
-        sourceName: string;
-        campaignName: string;
-        spendUsd: number;
-        spendBdt: number;
-      }
-    >();
-
+    type CsvMapped = { productParentId: string; parentSku: string; parentName: string; sourceIds: string[]; sourceNames: string[]; children: ReportChildRow[] };
+    const csvMap = new Map<string,CsvMapped>();
     for (const item of adsItems) {
       const dateKey = getBangladeshDateInputValue(item.upload.uploadDate);
       const rate = dollarRateMap.get(dateKey)?.averageRate || defaultDollarRate;
       const itemSpendUsd = Number(item.amountSpent);
       const itemSpendBdt = itemSpendUsd * rate;
-      if (!item.productParentId || !item.productParent || !item.sourceId || !item.source) {
+      const ids = csvSourceIds(item);
+      const detail = dateKey + " · " + (item.upload.fileName || "CSV Upload");
+      if (!item.productParentId || !item.productParent || !ids.length) {
         rows.push({
           id: "CSV_UNMAPPED__" + item.id,
           dataSource: "CSV", productParentId: "", parentSku: "Unmapped", parentName: "Mapping required",
-          campaignName: item.campaignName, adAccountName: "CSV Upload · " + dateKey, adAccountId: "",
+          campaignName: item.campaignName, adAccountName: detail, adAccountId: "",
           currency: "USD", sourceNames: [], sourceIds: [],
           spendAmount: itemSpendUsd, spendUsd: itemSpendUsd, spendBdt: itemSpendBdt, dollarRate: rate,
           purchasePrice: 0, ...buildStatusMetrics([]), costPerOrderBdt: 0, costPerConfirmedBdt: 0,
@@ -645,73 +635,29 @@ export default async function AdsCostReportPage({
         });
         continue;
       }
-      const key = `${item.productParentId}__${item.sourceId}__${item.campaignName}`;
-
-      const existing = csvMap.get(key);
-
-      if (existing) {
-        existing.spendUsd += itemSpendUsd;
-        existing.spendBdt += itemSpendBdt;
-      } else {
-        csvMap.set(key, {
-          productParentId: item.productParentId,
-          parentSku: item.productParent.sku,
-          parentName: item.productParent.name,
-          sourceId: item.sourceId,
-          sourceName: item.source.name,
-          campaignName: item.campaignName,
-          spendUsd: itemSpendUsd,
-          spendBdt: itemSpendBdt,
-        });
-      }
+      const key = item.reportGroupId ? "GROUP__"+item.reportGroupId+"__"+item.productParentId+"__"+ids.join(",") : "ITEM__"+item.id;
+      const unit: CsvMapped=csvMap.get(key)||{
+        productParentId:item.productParentId, parentSku:item.productParent.sku,parentName:item.productParent.name,
+        sourceIds:ids, sourceNames:ids.map(id=>item.sources.find(s=>s.sourceId===id)?.source.name || (item.source?.id===id?item.source.name:id)), children:[],
+      };
+      unit.children.push({id:item.id,campaignName:item.campaignName,adAccountName:detail,adAccountId:item.upload.scopeKey||"",currency:"USD",spendAmount:itemSpendUsd,spendBdt:itemSpendBdt,dollarRate:rate,metaPurchases:null});
+      csvMap.set(key,unit);
     }
-
-    for (const [key, item] of csvMap) {
-      const matchingOrders = orders.filter(
-        (order) =>
-          order.sourceId === item.sourceId &&
-          order.items.some(
-            (orderItem) =>
-              orderItem.product?.parentId === item.productParentId
-          )
-      );
-
-      const status = buildStatusMetrics(matchingOrders);
-
+    for (const [key, unit] of csvMap) {
+      const matchingOrders = orders.filter(order=>unit.sourceIds.includes(order.sourceId) && order.items.some(item=>item.product?.parentId===unit.productParentId));
+      const status=buildStatusMetrics(matchingOrders);
+      const spendUsd=unit.children.reduce((sum,child)=>sum+child.spendAmount,0);
+      const spendBdt=unit.children.reduce((sum,child)=>sum+child.spendBdt,0);
+      const isGroup=unit.children.length>1;
+      const names=unit.children.map(child=>child.campaignName);
+      const campaignName=isGroup?names.slice(0,2).join(" & ")+(names.length>2?" & +"+(names.length-2)+" more":""):names[0];
       rows.push({
-        id: `CSV__${key}`,
-        dataSource: "CSV",
-        productParentId: item.productParentId,
-        parentSku: item.parentSku,
-        parentName: item.parentName,
-        campaignName: item.campaignName,
-        adAccountName: "CSV Upload",
-        adAccountId: "",
-        currency: "USD",
-        sourceNames: [item.sourceName],
-        sourceIds: [item.sourceId],
-        spendAmount: item.spendUsd,
-        spendUsd: item.spendUsd,
-        spendBdt: item.spendBdt,
-        dollarRate:
-          item.spendUsd > 0 ? item.spendBdt / item.spendUsd : 0,
-        purchasePrice: purchasePriceFor(item.parentSku),
-        ...status,
-        costPerOrderBdt:
-          status.totalOrders > 0
-            ? item.spendBdt / status.totalOrders
-            : 0,
-        costPerConfirmedBdt:
-          status.confirmed > 0
-            ? item.spendBdt / status.confirmed
-            : 0,
-        orderIds: matchingOrders.map((order) => order.id),
-        confirmedOrderIds: matchingOrders
-          .filter((order) => order.orderStatus === "READY_TO_SHIP")
-          .map((order) => order.id),
-        isGroup: false,
-        metaPurchases: null,
-        children: [],
+        id:"CSV__"+key,dataSource:"CSV",productParentId:unit.productParentId,parentSku:unit.parentSku,parentName:unit.parentName,
+        campaignName,adAccountName:isGroup?"Connected CSV campaigns":unit.children[0].adAccountName,adAccountId:"",currency:"USD",sourceNames:unit.sourceNames,sourceIds:unit.sourceIds,
+        spendAmount:spendUsd,spendUsd,spendBdt,dollarRate:spendUsd>0?spendBdt/spendUsd:0,purchasePrice:purchasePriceFor(unit.parentSku),
+        ...status,costPerOrderBdt:status.totalOrders>0?spendBdt/status.totalOrders:0,costPerConfirmedBdt:status.confirmed>0?spendBdt/status.confirmed:0,
+        orderIds:matchingOrders.map(order=>order.id),confirmedOrderIds:matchingOrders.filter(order=>order.orderStatus==="READY_TO_SHIP").map(order=>order.id),
+        isGroup,metaPurchases:null,children:isGroup?unit.children:[],
       });
     }
   }

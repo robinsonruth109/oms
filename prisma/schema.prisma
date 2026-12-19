@@ -101,6 +101,7 @@ model OrderSource {
   integrations   Integration[]
   orders         Order[]
   adsCostItems   AdsCostItem[]
+  csvAdsSources AdsCostItemSource[]
   metaCampaignSources MetaCampaignSource[]
   reelCategories ReelCategory[]
 }
@@ -998,7 +999,7 @@ model AdsCostUpload {
   updatedAt DateTime @updatedAt
 
   @@index([uploadDate])
-  @@unique([uploadDate, scopeKey])
+  @@unique([uploadDate, scopeKey, contentHash])
 }
 
 model AdsCostItem {
@@ -1016,14 +1017,33 @@ model AdsCostItem {
   sourceId String?
   source   OrderSource? @relation(fields: [sourceId], references: [id], onDelete: Restrict)
 
+  sources AdsCostItemSource[]
+  reportGroupId String?
+  reportGroup MetaCampaignReportGroup? @relation(fields: [reportGroupId], references: [id], onDelete: SetNull)
+  partialMerchantId String?
+  partialMerchant Merchant? @relation(fields: [partialMerchantId], references: [id], onDelete: SetNull)
+  partialAmountUsd Decimal @default(0) @db.Decimal(10, 2)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([uploadId])
   @@index([productParentId])
   @@index([sourceId])
+  @@index([reportGroupId])
+  @@index([partialMerchantId])
 }
 
+
+model AdsCostItemSource {
+  itemId String
+  item AdsCostItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  sourceId String
+  source OrderSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, sourceId])
+  @@index([sourceId])
+}
 
 model MetaAdsConnection {
   id String @id @default(uuid())
@@ -1159,6 +1179,7 @@ model MetaCampaignReportGroup {
   updatedAt DateTime @updatedAt
 
   mappings MetaCampaignMapping[]
+  csvItems AdsCostItem[]
 }
 
 model MetaCampaignSource {
@@ -1334,6 +1355,7 @@ model Merchant {
   purchaseOrders   PurchaseOrder[]
   campaignMappings MetaCampaignMapping[]
   campaignMerchantAllocations MetaCampaignMerchantAllocation[]
+  csvPartialAds AdsCostItem[]
   couriers         MerchantCourier[]
   dollarRecharges  MerchantDollarRecharge[]
   operatingCosts   MerchantOperatingCost[]

@@ -941,11 +941,11 @@ export default function AdsCostSyncClient({
         </form>
       </section>
 
-      <section className="rounded-3xl border bg-white shadow-sm">
+      <section className="min-w-0 rounded-3xl border bg-white shadow-sm">
         <div className="border-b p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900">Campaign Mapping</h2>
+              <h2 id="campaign-mapping-heading" className="text-lg font-semibold text-slate-900">Campaign Mapping</h2>
               <p className="mt-1 text-sm text-slate-500">
                 Map as many campaigns as you need, then save all changed mappings together from the button at the bottom.
               </p>
@@ -1007,11 +1007,18 @@ export default function AdsCostSyncClient({
           </p>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="min-w-[1460px] w-full">
-            <thead className="bg-slate-50">
+        <div
+          role="region"
+          aria-labelledby="campaign-mapping-heading"
+          tabIndex={0}
+          className="max-h-[70vh] overflow-auto overscroll-contain scroll-pt-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-400"
+        >
+          <table className="min-w-[1560px] w-full">
+            <thead className="sticky top-0 z-20 bg-slate-50 shadow-sm">
               <tr className="border-b">
-                <Th>Ad Account / Campaign</Th>
+                <th scope="col" className="sticky left-0 z-30 w-64 min-w-56 border-r bg-slate-50 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Ad Account / Campaign
+                </th>
                 <Th>Spend</Th>
                 <Th>Product Parent</Th>
                 <Th>Merchant</Th>
@@ -1039,14 +1046,16 @@ export default function AdsCostSyncClient({
 
                 return (
                   <tr key={campaign.id} className="border-b align-top last:border-b-0">
-                    <td className="px-4 py-4 text-sm">
-                      <p className="font-semibold text-slate-900">{campaign.campaignName}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {campaign.account.name} · {campaign.account.metaAccountId}
-                      </p>
-                      <p className="mt-1 text-[11px] text-slate-400">
-                        Campaign ID: {campaign.metaCampaignId}
-                      </p>
+                    <td className="sticky left-0 z-10 w-64 min-w-56 border-r bg-white px-4 py-4 text-sm">
+                      <div className="w-48 sm:w-56 whitespace-normal break-words">
+                        <p className="font-semibold text-slate-900">{campaign.campaignName}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {campaign.account.name} · {campaign.account.metaAccountId}
+                        </p>
+                        <p className="mt-1 break-all text-[11px] text-slate-400">
+                          Campaign ID: {campaign.metaCampaignId}
+                        </p>
+                      </div>
                     </td>
                     <Td>{amount(campaign.spend, campaign.account.currency)}</Td>
                     <td className="px-4 py-4">

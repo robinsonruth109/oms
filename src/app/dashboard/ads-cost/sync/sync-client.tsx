@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
-import { Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { splitMetaSyncRange } from "@/lib/meta-ads/sync-range";
 
 const syncNoticeKey = "oms-meta-sync-notice";
@@ -191,7 +191,7 @@ function SearchableParentPicker({
   }
 
   return (
-    <div className="w-72">
+    <div className="min-w-0 w-full lg:w-72">
       <div className="flex items-center rounded-xl border bg-white px-3">
         <Search className="h-4 w-4 shrink-0 text-slate-400" />
         <input
@@ -204,7 +204,7 @@ function SearchableParentPicker({
           onBlur={() => setOpen(false)}
           onChange={(event) => handleSearch(event.target.value)}
           placeholder="Search parent SKU or product name"
-          className="w-full px-2 py-2 text-sm outline-none"
+          className="min-w-0 w-full px-2 py-2 text-base outline-none lg:text-sm"
         />
       </div>
 
@@ -293,7 +293,7 @@ function CampaignConnectionPicker({
 
   if (!campaign.mapping) {
     return (
-      <div className="w-72 rounded-xl border border-dashed p-3 text-xs text-slate-500">
+      <div className="w-full min-w-0 rounded-xl border border-dashed p-3 text-xs text-slate-500 lg:w-72">
         Map Product Parent and Source first, then update mappings before connecting campaigns.
       </div>
     );
@@ -302,7 +302,7 @@ function CampaignConnectionPicker({
   if (campaign.mapping.reportGroupId) {
     const connectedCount = campaign.mapping.linkedCampaigns.length;
     return (
-      <div className="w-72 rounded-xl border bg-emerald-50 p-3">
+      <div className="w-full min-w-0 rounded-xl border bg-emerald-50 p-3 lg:w-72">
         <button
           type="button"
           onClick={() => setGroupOpen((current) => !current)}
@@ -345,14 +345,14 @@ function CampaignConnectionPicker({
   }
 
   return (
-    <div className="w-72">
+    <div className="min-w-0 w-full lg:w-72">
       <div className="rounded-xl border bg-white px-3">
         <input
           type="text"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search existing mapped campaign..."
-          className="w-full py-2 text-sm outline-none"
+          className="min-w-0 w-full py-2 text-base outline-none lg:text-sm"
         />
       </div>
 
@@ -463,6 +463,7 @@ export default function AdsCostSyncClient({
   const [syncAccountId, setSyncAccountId] = useState(selectedAccountId);
   const [filter, setFilter] = useState<"ALL" | "MAPPED" | "UNMAPPED">("ALL");
   const [search, setSearch] = useState("");
+  const [expandedCampaign, setExpandedCampaign] = useState<string | null>(null);
   const [connectionFilter, setConnectionFilter] = useState<ConnectionFilter>("ALL");
 
   // Keep this independent filter selected after the existing connect/disconnect reload.
@@ -1011,10 +1012,10 @@ export default function AdsCostSyncClient({
           role="region"
           aria-labelledby="campaign-mapping-heading"
           tabIndex={0}
-          className="max-h-[70vh] overflow-auto overscroll-contain scroll-pt-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-400"
+          className="max-h-[70vh] overflow-y-auto overflow-x-hidden overscroll-contain scroll-pt-12 focus-visible:outline focus-visible:outline-2 focus-visible:outline-slate-400 lg:overflow-auto"
         >
-          <table className="min-w-[1560px] w-full">
-            <thead className="sticky top-0 z-20 bg-slate-50 shadow-sm">
+          <table className="block w-full min-w-0 lg:table lg:min-w-[1560px]">
+            <thead className="hidden bg-slate-50 shadow-sm lg:sticky lg:top-0 lg:z-20 lg:table-header-group">
               <tr className="border-b">
                 <th scope="col" className="sticky left-0 z-30 w-64 min-w-56 border-r bg-slate-50 px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   Ad Account / Campaign
@@ -1026,7 +1027,7 @@ export default function AdsCostSyncClient({
                 <Th>Connect Existing Ad</Th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block space-y-3 bg-slate-50/70 p-2 sm:p-3 lg:table-row-group lg:space-y-0 lg:bg-white lg:p-0">
               {visibleCampaigns.map((campaign) => {
                 const draft = drafts[campaign.id] || {
                   productParentId: "",
@@ -1044,10 +1045,13 @@ export default function AdsCostSyncClient({
                   Number(campaign.spend || 0) - partialAmount
                 );
 
+                const expanded = expandedCampaign === campaign.id;
+                const mobileField = (expanded ? "block " : "hidden ") + "min-w-0 px-4 pb-4 lg:table-cell lg:px-4 lg:py-4";
+                const changed = dirtyMappings.some((row) => row.campaignId === campaign.id);
                 return (
-                  <tr key={campaign.id} className="border-b align-top last:border-b-0">
-                    <td className="sticky left-0 z-10 w-64 min-w-56 border-r bg-white px-4 py-4 text-sm">
-                      <div className="w-48 sm:w-56 whitespace-normal break-words">
+                  <tr key={campaign.id} className="block min-w-0 rounded-2xl border bg-white shadow-sm lg:table-row lg:rounded-none lg:border-x-0 lg:border-t-0 lg:shadow-none lg:last:border-b-0 align-top">
+                    <td className="block min-w-0 px-4 py-4 text-sm lg:table-cell lg:sticky lg:left-0 lg:z-10 lg:w-64 lg:min-w-56 lg:border-r lg:bg-white">
+                      <div className="w-full min-w-0 whitespace-normal break-words lg:w-56">
                         <p className="font-semibold text-slate-900">{campaign.campaignName}</p>
                         <p className="mt-1 text-xs text-slate-500">
                           {campaign.account.name} · {campaign.account.metaAccountId}
@@ -1056,9 +1060,27 @@ export default function AdsCostSyncClient({
                           Campaign ID: {campaign.metaCampaignId}
                         </p>
                       </div>
+                      <div className="mt-3 lg:hidden">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                          <div>
+                            <p className="text-xs text-slate-500">Spend</p>
+                            <p className="mt-0.5 text-lg font-bold tabular-nums text-slate-900">{amount(campaign.spend, campaign.account.currency)}</p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <span className={"rounded-full px-2 py-1 text-xs font-medium " + (campaign.mapping ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")}>{campaign.mapping ? "Mapped" : "Unmapped"}</span>
+                            <span className={"rounded-full px-2 py-1 text-xs font-medium " + (campaign.mapping?.reportGroupId ? "bg-blue-50 text-blue-800" : "bg-slate-100 text-slate-600")}>{campaign.mapping?.reportGroupId ? "Connected" : "Not connected"}</span>
+                            {changed ? <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">Unsaved</span> : null}
+                          </div>
+                        </div>
+                        <button type="button" aria-expanded={expanded} onClick={() => setExpandedCampaign(expanded ? null : campaign.id)} className="mt-3 flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800">
+                          {expanded ? "Hide mapping" : "Edit mapping"}
+                          <ChevronDown className={"h-4 w-4 transition-transform " + (expanded ? "rotate-180" : "")} aria-hidden="true" />
+                        </button>
+                      </div>
                     </td>
-                    <Td>{amount(campaign.spend, campaign.account.currency)}</Td>
-                    <td className="px-4 py-4">
+                    <td className="hidden px-4 py-4 text-sm text-slate-700 lg:table-cell">{amount(campaign.spend, campaign.account.currency)}</td>
+                    <td className={mobileField}>
+                      <p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Product Parent</p>
                       <SearchableParentPicker
                         parents={parents}
                         value={draft.productParentId}
@@ -1067,7 +1089,8 @@ export default function AdsCostSyncClient({
                         }
                       />
                     </td>
-                    <td className="px-4 py-4">
+                    <td className={mobileField}>
+                      <p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Merchant</p>
                       <select
                         value={draft.merchantId}
                         onChange={(event) =>
@@ -1075,7 +1098,7 @@ export default function AdsCostSyncClient({
                             merchantId: event.target.value,
                           })
                         }
-                        className="w-52 rounded-xl border bg-white px-3 py-2 text-sm"
+                        className="w-full min-w-0 rounded-xl border bg-white px-3 py-2.5 text-base lg:w-52 lg:py-2 lg:text-sm"
                       >
                         <option value="">OMS (Default)</option>
                         {merchants.map((merchant) => (
@@ -1084,11 +1107,11 @@ export default function AdsCostSyncClient({
                           </option>
                         ))}
                       </select>
-                      <p className="mt-1 max-w-52 text-[11px] text-slate-400">
+                      <p className="mt-1 text-xs text-slate-500 lg:max-w-52 lg:text-[11px]">
                         Main Merchant receives the remaining campaign spend after any partial allocation.
                       </p>
 
-                      <div className="mt-3 w-52 rounded-xl border border-dashed bg-slate-50 p-2.5">
+                      <div className="mt-3 w-full min-w-0 rounded-xl border border-dashed bg-slate-50 p-2.5 lg:w-52">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                           Partial Merchant
                         </p>
@@ -1099,7 +1122,7 @@ export default function AdsCostSyncClient({
                               partialMerchantId: event.target.value,
                             })
                           }
-                          className="mt-2 w-full rounded-lg border bg-white px-2 py-2 text-xs"
+                          className="mt-2 w-full min-w-0 rounded-lg border bg-white px-2 py-2 text-base lg:text-xs"
                         >
                           <option value="">No partial merchant</option>
                           {merchants
@@ -1125,7 +1148,7 @@ export default function AdsCostSyncClient({
                               })
                             }
                             placeholder="0.00"
-                            className="min-w-0 flex-1 rounded-lg border bg-white px-2 py-2 text-xs"
+                            className="min-w-0 flex-1 rounded-lg border bg-white px-2 py-2 text-base lg:text-xs"
                           />
                         </div>
 
@@ -1141,14 +1164,15 @@ export default function AdsCostSyncClient({
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-4">
-                      <div className="max-h-40 w-64 overflow-y-auto rounded-xl border p-2">
+                    <td className={mobileField}>
+                      <p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Sources (multiple)</p>
+                      <div className="max-h-48 w-full min-w-0 overflow-y-auto rounded-xl border p-2 lg:max-h-40 lg:w-64">
                         {sources.map((source) => {
                           const checked = draft.sourceIds.includes(source.id);
                           return (
                             <label
                               key={source.id}
-                              className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-50"
+                              className="flex min-h-10 cursor-pointer items-start gap-2 rounded-lg px-2 py-2 text-sm hover:bg-slate-50 lg:min-h-0 lg:py-1.5 lg:text-xs"
                             >
                               <input
                                 type="checkbox"
@@ -1171,7 +1195,8 @@ export default function AdsCostSyncClient({
                         })}
                       </div>
                     </td>
-                    <td className="px-4 py-4">
+                    <td className={mobileField}>
+                      <p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Connect Existing Ad</p>
                       <CampaignConnectionPicker
                         campaign={campaign}
                         campaigns={campaigns}
@@ -1185,8 +1210,8 @@ export default function AdsCostSyncClient({
               })}
 
               {!visibleCampaigns.length ? (
-                <tr>
-                  <td colSpan={6} className="px-6 py-10 text-center text-sm text-slate-500">
+                <tr className="block lg:table-row">
+                  <td colSpan={6} className="block px-6 py-10 text-center text-sm text-slate-500 lg:table-cell">
                     {campaigns.length
                       ? "No campaigns match the selected filters. Change the filters or search."
                       : "No campaigns found. Connect Meta and run Sync Now first."}
@@ -1197,7 +1222,7 @@ export default function AdsCostSyncClient({
           </table>
         </div>
 
-        <div className="flex flex-col gap-3 border-t bg-slate-50 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-b-3xl border-t bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between lg:p-5">
           <div>
             <p className="text-sm font-semibold text-slate-900">
               {dirtyMappings.length} unsaved mapping change{dirtyMappings.length === 1 ? "" : "s"}

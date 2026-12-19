@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { ChevronDown } from "lucide-react";
 import { deleteAdsCostUpload, saveAdsCostUpload, saveAdsCostMappings, connectCsvCampaign, disconnectCsvCampaign } from "./actions";
 
 type Parent = { id: string; sku: string; name: string; merchantId: string | null };
@@ -15,7 +16,7 @@ type Draft = { productParentId: string; sourceIds: string[]; partialMerchantId: 
 const savedDraft = (r: Item): Draft => ({productParentId:r.productParentId||"", sourceIds:r.sourceIds, partialMerchantId:r.partialMerchantId||"", partialAmountUsd:r.partialAmountUsd});
 
 const money = (value: number) => "$ " + Number(value).toFixed(2);
-const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800";
+const field = "w-full min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-base text-slate-800 lg:text-sm";
 const primary = "rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50";
 const secondary = "rounded-xl border px-3 py-2 text-sm font-medium text-slate-700 disabled:opacity-50";
 function ParentPicker({ parents, value, onChange, disabled }: { parents: Parent[]; value: string; onChange: (id: string) => void; disabled: boolean }) {
@@ -23,7 +24,7 @@ function ParentPicker({ parents, value, onChange, disabled }: { parents: Parent[
   const [open, setOpen] = useState(false);
   const current = parents.find(p => p.id === value);
   const matches = parents.filter(p => (p.sku + " " + p.name).toLowerCase().includes(query.toLowerCase().trim()));
-  return <div className="relative min-w-[210px]">
+  return <div className="relative w-full min-w-0 lg:min-w-[210px]">
     <button type="button" disabled={disabled} onClick={() => { setOpen(!open); setQuery(""); }} title={current ? current.sku + " · " + current.name : ""} className={field + " text-left break-words"}>
       {current ? current.sku + " · " + current.name : "Select product parent"}
     </button>
@@ -39,8 +40,8 @@ function ParentPicker({ parents, value, onChange, disabled }: { parents: Parent[
   </div>;
 }
 function SourcePicker({sources,value,onChange,disabled}: {sources:Source[];value:string[];onChange:(ids:string[])=>void;disabled:boolean}) {
-  return <div className="max-h-40 min-w-[220px] space-y-2 overflow-y-auto overscroll-contain rounded-xl border p-3">
-    {sources.map(s=><label key={s.id} className="flex items-start gap-2 text-xs"><input type="checkbox" checked={value.includes(s.id)} disabled={disabled} onChange={e=>onChange(e.target.checked?[...value,s.id]:value.filter(id=>id!==s.id))}/><span>{s.name} <span className="text-slate-400">({s.type})</span></span></label>)}
+  return <div className="max-h-48 w-full min-w-0 space-y-2 overflow-y-auto rounded-xl border p-3 lg:max-h-40 lg:min-w-[220px]">
+    {sources.map(s=><label key={s.id} className="flex min-h-9 items-start gap-2 text-sm lg:min-h-0 lg:text-xs"><input type="checkbox" checked={value.includes(s.id)} disabled={disabled} onChange={e=>onChange(e.target.checked?[...value,s.id]:value.filter(id=>id!==s.id))}/><span>{s.name} <span className="text-slate-400">({s.type})</span></span></label>)}
   </div>;
 }
 function ConnectPicker({row,targets,disabled,onConnect,onDisconnect}: {row:Item;targets:Target[];disabled:boolean;onConnect:(t:Target)=>void;onDisconnect:()=>void}) {
@@ -48,7 +49,7 @@ function ConnectPicker({row,targets,disabled,onConnect,onDisconnect}: {row:Item;
   const [search,setSearch]=useState("");
   const members=targets.filter(t=>t.reportGroupId && t.reportGroupId===row.reportGroupId && !(t.type==="CSV"&&t.id===row.id));
   const matches=targets.filter(t=>!(t.type==="CSV"&&t.id===row.id) && (!row.reportGroupId||t.reportGroupId!==row.reportGroupId) && (t.campaignName+" "+t.detail).toLowerCase().includes(search.toLowerCase()));
-  return <div className="min-w-[240px] max-w-[330px]">
+  return <div className="w-full min-w-0 lg:min-w-[240px] lg:max-w-[330px]">
     {row.reportGroupId?<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
       <strong>Connected campaign group</strong><div className="mt-1">{members.length+1} connected campaigns</div>
       <div className="mt-2 flex flex-wrap gap-2"><button type="button" className="font-semibold underline" onClick={()=>setOpen(!open)}>{open?"Hide":"View all"}</button><button type="button" disabled={disabled} onClick={onDisconnect} className="text-red-700 underline">Disconnect</button></div>
@@ -72,6 +73,7 @@ export default function AdsCostUploadClient({ parents, sources, accounts, mercha
   const [date, setDate] = useState("");
   const [status, setStatus] = useState("UNMAPPED");
   const [search, setSearch] = useState("");
+  const [expandedCampaign, setExpandedCampaign] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
@@ -178,9 +180,9 @@ export default function AdsCostUploadClient({ parents, sources, accounts, mercha
       <div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" disabled={pending || !files.length || !scopeKey} onClick={uploadFiles} className={primary}>{progress || "Upload " + files.length + " file(s)"}</button>{files.length ? <span className="text-sm text-slate-500">{files.map(f => f.name).join(", ")}</span> : null}</div>
       {notice.length ? <div role="status" className="mt-4 space-y-1 rounded-xl bg-slate-100 p-3 text-sm">{notice.map((n,i) => <p key={i}>{n}</p>)}</div> : null}
     </section>
-    <section className="rounded-3xl border bg-white shadow-sm">
-      <div className="space-y-4 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">Campaign Mapping</h2><button type="button" disabled={pending || !Object.keys(drafts).length} onClick={handleSaveMappings} className={primary}>{pending ? "Working…" : "Save " + Object.keys(drafts).length + " mapping changes"}</button></div>
+    <section className="min-w-0 rounded-3xl border bg-white shadow-sm">
+      <div className="space-y-4 p-4 lg:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 id="uploaded-campaign-mapping-heading" className="text-lg font-semibold">Campaign Mapping</h2><button type="button" disabled={pending || !Object.keys(drafts).length} onClick={handleSaveMappings} className={primary+" hidden lg:block"}>{pending ? "Working…" : "Save " + Object.keys(drafts).length + " mapping changes"}</button></div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Campaign rows</p><strong className="text-xl">{datedRows.length}</strong></div>
           <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Raw uploaded spend</p><strong className="text-xl">{money(datedRows.reduce((sum,r) => sum+r.amountSpent,0))}</strong></div>
@@ -194,26 +196,39 @@ export default function AdsCostUploadClient({ parents, sources, accounts, mercha
         </div>
         {selected.length ? <div className="grid items-center gap-2 rounded-xl border bg-slate-50 p-3 md:grid-cols-4"><span className="text-sm font-medium">{selected.length} rows selected</span><ParentPicker parents={parents} value={bulkParent} onChange={setBulkParent} disabled={pending}/><SourcePicker sources={sources} value={bulkSources} onChange={setBulkSources} disabled={pending}/><button type="button" disabled={pending || !bulkParent || !bulkSources.length} onClick={applyBulkMapping} className={secondary}>Apply to selected</button></div> : null}
       </div>
-      <div className="max-h-[70vh] overflow-auto overscroll-contain">
-        <table className="w-full min-w-[1530px] table-fixed text-left text-sm">
-          <colgroup><col className="w-[320px]"/><col className="w-[100px]"/><col className="w-[260px]"/><col className="w-[240px]"/><col className="w-[250px]"/><col className="w-[290px]"/><col className="w-[100px]"/></colgroup>
-          <thead className="sticky top-0 z-20 border-y bg-slate-50 text-xs text-slate-600"><tr><th className="sticky left-0 z-30 bg-slate-50 p-3"><label className="flex items-center gap-2"><input type="checkbox" aria-label="Select visible campaigns" checked={visible.length>0&&visible.every(r=>selectedSet.has(r.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...visible.map(r=>r.id)])]:prev.filter(id=>!visible.some(r=>r.id===id)))}/>Campaign / Date / Account</label></th>{["Spend","Product Parent","Merchant","Sources (multiple)","Connect existing ad","Action"].map(t=><th key={t} className="p-3 font-semibold">{t}</th>)}</tr></thead>
-          <tbody>{visible.map(r=>{
+      <div className="flex items-center justify-between gap-2 border-y bg-slate-50 px-4 py-3 text-xs text-slate-600 lg:hidden"><label className="flex min-h-8 items-center gap-2 font-medium"><input type="checkbox" aria-label="Select all visible campaigns" checked={visible.length>0&&visible.every(r=>selectedSet.has(r.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...visible.map(r=>r.id)])]:prev.filter(id=>!visible.some(r=>r.id===id)))}/>Select page</label><span>{selected.length?selected.length+" selected":visible.length+" campaigns"}</span></div>
+      <div role="region" aria-labelledby="uploaded-campaign-mapping-heading" tabIndex={0} className="max-h-[70vh] overflow-y-auto overflow-x-hidden overscroll-contain lg:overflow-auto">
+        <table className="block w-full min-w-0 text-left text-sm lg:table lg:min-w-[1530px] lg:table-fixed">
+          <colgroup className="hidden lg:table-column-group"><col className="w-[320px]"/><col className="w-[100px]"/><col className="w-[260px]"/><col className="w-[240px]"/><col className="w-[250px]"/><col className="w-[290px]"/><col className="w-[100px]"/></colgroup>
+          <thead className="hidden border-y bg-slate-50 text-xs text-slate-600 lg:sticky lg:top-0 lg:z-20 lg:table-header-group"><tr><th className="sticky left-0 z-30 bg-slate-50 p-3"><label className="flex items-center gap-2"><input type="checkbox" aria-label="Select visible campaigns" checked={visible.length>0&&visible.every(r=>selectedSet.has(r.id))} onChange={e=>setSelected(prev=>e.target.checked?[...new Set([...prev,...visible.map(r=>r.id)])]:prev.filter(id=>!visible.some(r=>r.id===id)))}/>Campaign / Date / Account</label></th>{["Spend","Product Parent","Merchant","Sources (multiple)","Connect existing ad","Action"].map(t=><th key={t} className="p-3 font-semibold">{t}</th>)}</tr></thead>
+          <tbody className="block space-y-3 bg-slate-50/70 p-2 sm:p-3 lg:table-row-group lg:space-y-0 lg:bg-white lg:p-0">{visible.map(r=>{
             const d=draftFor(r);
             const owner=parents.find(p=>p.id===d.productParentId)?.merchantId||null;
-            return <tr key={r.id} className="border-b align-top">
-              <td className="sticky left-0 z-10 border-r bg-white p-3"><div className="flex items-start gap-2"><input aria-label={"Select "+r.campaignName} type="checkbox" checked={selectedSet.has(r.id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.id]:prev.filter(id=>id!==r.id))}/><div className="min-w-0"><p className="break-words font-semibold">{r.campaignName}</p><p className="mt-1 break-words text-xs text-slate-500">{r.date} · {scopeLabel(r.scopeKey)} · {r.fileName}</p></div></div></td>
-              <td className="whitespace-nowrap p-3 font-semibold">{money(r.amountSpent)}</td>
-              <td className="p-3"><ParentPicker parents={parents} value={d.productParentId} disabled={pending} onChange={id=>edit(r,{productParentId:id,partialMerchantId:"",partialAmountUsd:0})}/></td>
-              <td className="p-3"><div className="rounded-xl border p-2 text-xs"><strong>{owner?merchants.find(m=>m.id===owner)?.name||"Merchant":"OMS (Default)"}</strong><p className="mt-1 text-slate-500">Main merchant is the product owner.</p><label className="mt-3 block text-[11px] font-medium text-slate-500">Partial merchant<select disabled={pending||!d.productParentId} value={d.partialMerchantId} onChange={e=>edit(r,{partialMerchantId:e.target.value,partialAmountUsd:e.target.value?d.partialAmountUsd:0})} className={field+" mt-1"}><option value="">No partial merchant</option>{merchants.filter(m=>m.id!==owner).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><input type="number" min={0} max={r.amountSpent} step="0.01" aria-label="Partial merchant USD amount" disabled={pending||!d.partialMerchantId} value={d.partialAmountUsd||""} onChange={e=>edit(r,{partialAmountUsd:Number(e.target.value)})} placeholder="0.00" className={field+" mt-2"}/><p className="mt-2 text-slate-500">Main remainder: <strong>{money(Math.max(0,r.amountSpent-d.partialAmountUsd))}</strong></p></div></td>
-              <td className="p-3"><SourcePicker sources={sources} value={d.sourceIds} onChange={ids=>edit(r,{sourceIds:ids})} disabled={pending}/></td>
-              <td className="p-3"><ConnectPicker row={r} targets={targets} disabled={pending||Boolean(drafts[r.id])} onConnect={target=>handleConnect(r,target)} onDisconnect={()=>handleDisconnect(r)}/></td>
-              <td className="p-3"><button type="button" disabled={pending} onClick={()=>edit(r,{productParentId:"",sourceIds:[],partialMerchantId:"",partialAmountUsd:0})} className={secondary}>Unmap</button>{drafts[r.id]?<p className="mt-1 text-xs text-amber-700">Unsaved</p>:null}</td>
+            const expanded=expandedCampaign===r.id;
+            const mobileField=(expanded?"block ":"hidden ")+"min-w-0 px-4 pb-4 lg:table-cell lg:p-3";
+            return <tr key={r.id} className="block min-w-0 rounded-2xl border bg-white align-top shadow-sm lg:table-row lg:rounded-none lg:border-x-0 lg:border-t-0 lg:shadow-none">
+              <td className="block min-w-0 p-4 lg:table-cell lg:sticky lg:left-0 lg:z-10 lg:border-r lg:bg-white lg:p-3">
+                <div className="flex items-start gap-2"><input aria-label={"Select "+r.campaignName} type="checkbox" checked={selectedSet.has(r.id)} onChange={e=>setSelected(prev=>e.target.checked?[...prev,r.id]:prev.filter(id=>id!==r.id))} className="mt-1 h-5 w-5 shrink-0 lg:h-4 lg:w-4"/><div className="min-w-0"><p className="break-words font-semibold">{r.campaignName}</p><p className="mt-1 break-words text-xs text-slate-500">{r.date} · {scopeLabel(r.scopeKey)} · {r.fileName}</p></div></div>
+                <div className="mt-3 lg:hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                    <div><p className="text-xs text-slate-500">Spend</p><p className="mt-0.5 text-lg font-bold tabular-nums">{money(r.amountSpent)}</p></div>
+                    <div className="flex flex-wrap gap-1.5"><span className={"rounded-full px-2 py-1 text-xs font-medium "+(r.productParentId&&r.sourceIds.length?"bg-emerald-50 text-emerald-800":"bg-amber-50 text-amber-800")}>{r.productParentId&&r.sourceIds.length?"Mapped":"Unmapped"}</span><span className={"rounded-full px-2 py-1 text-xs font-medium "+(r.reportGroupId?"bg-blue-50 text-blue-800":"bg-slate-100 text-slate-600")}>{r.reportGroupId?"Connected":"Not connected"}</span>{drafts[r.id]?<span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800">Unsaved</span>:null}</div>
+                  </div>
+                  <button type="button" aria-expanded={expanded} onClick={()=>setExpandedCampaign(expanded?null:r.id)} className="mt-3 flex min-h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-800">{expanded?"Hide mapping":"Edit mapping"}<ChevronDown aria-hidden="true" className={"h-4 w-4 transition-transform "+(expanded?"rotate-180":"")}/></button>
+                </div>
+              </td>
+              <td className="hidden whitespace-nowrap p-3 font-semibold lg:table-cell">{money(r.amountSpent)}</td>
+              <td className={mobileField}><p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Product Parent</p><ParentPicker parents={parents} value={d.productParentId} disabled={pending} onChange={id=>edit(r,{productParentId:id,partialMerchantId:"",partialAmountUsd:0})}/></td>
+              <td className={mobileField}><p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Merchant</p><div className="rounded-xl border p-2 text-xs"><strong>{owner?merchants.find(m=>m.id===owner)?.name||"Merchant":"OMS (Default)"}</strong><p className="mt-1 text-slate-500">Main merchant is the product owner.</p><label className="mt-3 block text-[11px] font-medium text-slate-500">Partial merchant<select disabled={pending||!d.productParentId} value={d.partialMerchantId} onChange={e=>edit(r,{partialMerchantId:e.target.value,partialAmountUsd:e.target.value?d.partialAmountUsd:0})} className={field+" mt-1"}><option value="">No partial merchant</option>{merchants.filter(m=>m.id!==owner).map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label><input type="number" min={0} max={r.amountSpent} step="0.01" aria-label="Partial merchant USD amount" disabled={pending||!d.partialMerchantId} value={d.partialAmountUsd||""} onChange={e=>edit(r,{partialAmountUsd:Number(e.target.value)})} placeholder="0.00" className={field+" mt-2"}/><p className="mt-2 text-slate-500">Main remainder: <strong>{money(Math.max(0,r.amountSpent-d.partialAmountUsd))}</strong></p></div></td>
+              <td className={mobileField}><p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Sources (multiple)</p><SourcePicker sources={sources} value={d.sourceIds} onChange={ids=>edit(r,{sourceIds:ids})} disabled={pending}/></td>
+              <td className={mobileField}><p className="mb-2 text-xs font-semibold text-slate-600 lg:hidden">Connect Existing Ad</p><ConnectPicker row={r} targets={targets} disabled={pending||Boolean(drafts[r.id])} onConnect={target=>handleConnect(r,target)} onDisconnect={()=>handleDisconnect(r)}/></td>
+              <td className={mobileField}><button type="button" disabled={pending} onClick={()=>edit(r,{productParentId:"",sourceIds:[],partialMerchantId:"",partialAmountUsd:0})} className={secondary+" min-h-11 w-full lg:min-h-0 lg:w-auto"}>Unmap</button>{drafts[r.id]?<p className="mt-1 text-xs text-amber-700">Unsaved</p>:null}</td>
             </tr>;
-          })}{!visible.length?<tr><td colSpan={7} className="p-8 text-center text-slate-500">No campaign rows match this filter.</td></tr>:null}</tbody>
+          })}{!visible.length?<tr className="block lg:table-row"><td colSpan={7} className="block p-8 text-center text-slate-500 lg:table-cell">No campaign rows match this filter.</td></tr>:null}</tbody>
         </table>
       </div>
-      <div className="flex items-center justify-between border-t p-4 text-sm"><span>{filtered.length} rows · Page {activePage} of {pages}</span><div className="flex gap-2"><button type="button" disabled={activePage<=1} onClick={()=>setPage(activePage-1)} className={secondary}>Previous</button><button type="button" disabled={activePage>=pages} onClick={()=>setPage(activePage+1)} className={secondary}>Next</button></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t p-4 text-sm"><span>{filtered.length} rows · Page {activePage} of {pages}</span><div className="flex gap-2"><button type="button" disabled={activePage<=1} onClick={()=>setPage(activePage-1)} className={secondary}>Previous</button><button type="button" disabled={activePage>=pages} onClick={()=>setPage(activePage+1)} className={secondary}>Next</button></div></div>
+      <div className="space-y-2 rounded-b-3xl border-t bg-slate-50 p-4 lg:hidden"><p className="text-xs font-medium text-slate-600">{Object.keys(drafts).length} unsaved mapping changes</p><button type="button" disabled={pending||!Object.keys(drafts).length} onClick={handleSaveMappings} className={primary+" min-h-11 w-full"}>{pending?"Working…":"Save mapping changes"}</button></div>
     </section>
     <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
       <h2 className="border-b p-5 text-lg font-semibold">Uploaded Files</h2>

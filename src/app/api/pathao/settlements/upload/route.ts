@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import Papa from "papaparse";
 
 import { authOptions } from "@/lib/auth";
+import { resolvePathaoSettlementFees } from "@/lib/pathao/settlement-fees";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,11 @@ function parsePathaoDate(value: string) {
     );
   }
 
+  const isoLocal = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (isoLocal) {
+    const [, year, month, day, hour = "0", minute = "0", second = "0"] = isoLocal;
+    return new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour) - 6, Number(minute), Number(second)));
+  }
   const parsed = new Date(text);
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
@@ -148,20 +154,22 @@ export async function POST(request: Request) {
         "Merchant order"
       ).replace(/^["']|["']$/g, "");
 
+      const fees = resolvePathaoSettlementFees({ rawRow: row });
       return {
         row,
         consignmentId,
         merchantOrderId,
-        orderCreatedAt: parsePathaoDate(pick(row, "Order created at")),
+        orderCreatedAt: parsePathaoDate(pick(row, "Order created at", "Created date", "Created at")),
         paymentStatus: pick(row, "Payment Status", "Payment St"),
         collectibleAmount: money(pick(row, "Collectable Amount", "Collectable", "Collectible Amount")),
         collectedAmount: money(pick(row, "Collected amount")),
-        totalFee: money(pick(row, "Total fee")),
-        codFee: money(pick(row, "Cod fee", "COD fee")),
-        deliveryFee: money(pick(row, "Delivery fee")),
+        totalFee: fees.totalFee,
+        codFee: fees.codFee,
+        deliveryFee: fees.deliveryFee,
+        feeSource: fees.source,
         orderStatus: pick(row, "Order status"),
         storeName: pick(row, "Store name"),
-        orderType: pick(row, "Order type"),
+        orderType: pick(row, "Invoice type", "Order type"),
         itemType: pick(row, "Item_type", "Item type"),
       };
     })
@@ -490,6 +498,7 @@ export async function POST(request: Request) {
     unmatchedCount,
     duplicateCount,
     apiErrorCount,
+    missingFeeCount: resolvedRows.filter((row) => Boolean(row.orderId) && row.feeSource === "MISSING").length,
     courier: {
       id: courier.id,
       name: courier.name,

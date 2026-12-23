@@ -17,6 +17,7 @@ type UploadResult = {
   unmatchedCount: number;
   duplicateCount: number;
   apiErrorCount: number;
+  missingFeeCount?: number;
   courier: { id: string; name: string };
   totals: {
     collectedAmount: number;
@@ -190,7 +191,7 @@ export default function SettlementUpload({
           </p>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             The CSV becomes the only source for Collected Amount, Delivery Fee,
-            COD Fee and Total Fee. Webhooks are used only for parcel status tracking.
+            COD Fee and Final Fee (or Total Fee for older CSVs). Webhooks are used only for parcel status tracking.
           </p>
         </div>
 
@@ -290,13 +291,14 @@ export default function SettlementUpload({
                 sum.matched += current.matchedCount;
                 sum.unmatched += current.unmatchedCount;
                 sum.errors += current.apiErrorCount;
+                sum.missingFees += current.missingFeeCount || 0;
                 sum.collected += current.totals.collectedAmount;
                 sum.delivery += current.totals.deliveryFee;
                 sum.cod += current.totals.codFee;
                 sum.totalFee += current.totals.totalFee;
                 return sum;
               },
-              { rows: 0, matched: 0, unmatched: 0, errors: 0, collected: 0, delivery: 0, cod: 0, totalFee: 0 }
+              { rows: 0, matched: 0, unmatched: 0, errors: 0, missingFees: 0, collected: 0, delivery: 0, cod: 0, totalFee: 0 }
             );
 
             return (
@@ -328,7 +330,8 @@ export default function SettlementUpload({
                   <Stat label="Collected Amount" value={"Tk " + money(totals.collected)} />
                   <Stat label="Delivery Fee" value={"Tk " + money(totals.delivery)} />
                   <Stat label="COD Fee" value={"Tk " + money(totals.cod)} />
-                  <Stat label="Total Fee" value={"Tk " + money(totals.totalFee)} />
+                  <Stat label="Final Fee (after discounts)" value={"Tk " + money(totals.totalFee)} />
+                  {totals.missingFees > 0 ? <Stat label="Missing fee rows" value={String(totals.missingFees)} /> : null}
                 </div>
 
                 <div className="overflow-hidden rounded-2xl border">
@@ -394,6 +397,7 @@ export default function SettlementUpload({
             <Stat label="Payment Done" value={String(result.matchedCount)} />
             <Stat label="Unmatched" value={String(result.unmatchedCount)} />
             <Stat label="Resolve Errors" value={String(result.apiErrorCount)} />
+            {Boolean(result.missingFeeCount) ? <Stat label="Missing fee rows" value={String(result.missingFeeCount)} /> : null}
             <Stat
               label="Collected Amount"
               value={"Tk " + money(result.totals.collectedAmount)}
@@ -407,7 +411,7 @@ export default function SettlementUpload({
               value={"Tk " + money(result.totals.codFee)}
             />
             <Stat
-              label="Total Fee"
+              label="Final Fee (after discounts)"
               value={"Tk " + money(result.totals.totalFee)}
             />
           </div>

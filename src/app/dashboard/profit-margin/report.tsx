@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import type { ReactElement, ReactNode } from "react";
 import type { Prisma } from "@prisma/client";
 import { pathaoLifecycleOutcome, resolvePathaoSettlementOutcome } from "@/lib/pathao/settlement-outcome";
+import { pathaoInvoiceType, resolvePathaoSettlementFees } from "@/lib/pathao/settlement-fees";
 import {
   AlertTriangle,
   CircleDollarSign,
@@ -424,7 +425,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   const cohortOrderIds = orders.map((order) => order.id);
   const settlementRows = cohortOrderIds.length ? await prisma.pathaoSettlement.findMany({
     where: { orderId: { in: cohortOrderIds } },
-    select: { orderId: true, orderStatus: true, paymentStatus: true, orderType: true, collectedAmount: true, deliveryFee: true, codFee: true, totalFee: true },
+    select: { orderId: true, orderStatus: true, paymentStatus: true, orderType: true, collectedAmount: true, deliveryFee: true, codFee: true, totalFee: true, rawRow: true },
   }) : [];
   const settlementsByOrder = new Map<string, typeof settlementRows>();
   for (const row of settlementRows) {
@@ -462,6 +463,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     returnCollectedAmount: number;
     missingCost: number;
     missingReturnFee: boolean;
+    missingCourierFee: boolean;
     settlementVerified: boolean;
     feeSource: "SETTLEMENT" | "UNRESOLVED";
     assumed: boolean;
@@ -544,11 +546,12 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       returnCollectedAmount: row.returnCollectedAmount * share,
       missingCost: ownedMissingCost,
       missingReturnFee: row.missingReturnFee && share > 0,
+      missingCourierFee: row.missingCourierFee && share > 0,
     };
   }
 
   // Forecasting is report-only: never mutate lifecycle, settlement or inventory.
-  // OMS deliveryCharge is a proxy for the future courier fee, not a verified fee.
+  // Saved Pathao delivery fee is the first estimate; OMS deliveryCharge is a fallback only.
   function canAssumeDelivery(order: (typeof orders)[number], latest: string, verified: boolean) {
     if (!assumptionMode || verified || order.pathaoReturnTracks.length) return false;
     if (["CANCELLED", "TRASH", "STOCK_OUT", "DOUBLE_ORDER", "RETURNED", "PARTIAL_RETURN"].includes(order.orderStatus)) return false;
@@ -594,7 +597,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     const sheetRows = settlementsByOrder.get(order.id) || [];
     const settlementVerified = sheetRows.length > 0 ||
       (order.pathaoPaymentStatus === "PAYMENT_DONE" && Boolean(order.pathaoPaymentVerifiedAt));
-    const outcome = resolvePathaoSettlementOutcome(sheetRows, lifecycleOutcome);
+    const outcome = resolvePathaoSettlementOutcome(sheetRows.map((row) => ({ ...row, orderType: pathaoInvoiceType(row.rawRow) || row.orderType })), lifecycleOutcome);
     const returned = outcome === "RETURNED";
     const delivered = outcome === "DELIVERED";
     const partial = outcome === "PARTIAL";
@@ -619,9 +622,16 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       }
     }
 
-    const deliveryBaseCost = settlementVerified ? sheetTotal("deliveryFee", order.pathaoSettlementDeliveryFee) : 0;
-    const codFeeCost = settlementVerified ? sheetTotal("codFee", order.pathaoSettlementCodFee) : 0;
-    const parcelCourierCost = settlementVerified ? sheetTotal("totalFee", order.pathaoSettlementTotalFee) : 0;
+    // Recover historical CSV fee columns and fall back to the sum of known
+    // components only if no explicit total was supplied. Reconcile per unique
+    // consignment, not per order total, so return consignments remain included.
+    const parsedFees = !settlementVerified ? [] : sheetRows.length
+      ? sheetRows.map(resolvePathaoSettlementFees)
+      : [resolvePathaoSettlementFees({ deliveryFee: order.pathaoSettlementDeliveryFee, codFee: order.pathaoSettlementCodFee, totalFee: order.pathaoSettlementTotalFee })];
+    const deliveryBaseCost = parsedFees.reduce((sum, fee) => sum + fee.deliveryFee, 0);
+    const codFeeCost = parsedFees.reduce((sum, fee) => sum + fee.codFee, 0);
+    const parcelCourierCost = parsedFees.reduce((sum, fee) => sum + fee.totalFee, 0);
+    const missingCourierFee = settlementVerified && parsedFees.some((fee) => fee.source === "MISSING");
 
     const deliveryCost = delivered && settlementVerified ? parcelCourierCost : 0;
     const returnCost = returned && settlementVerified ? parcelCourierCost : 0;
@@ -646,7 +656,8 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       returnCost,
       returnCollectedAmount: 0,
       missingCost,
-      missingReturnFee: false,
+      missingReturnFee: returned && missingCourierFee,
+      missingCourierFee,
       settlementVerified,
       feeSource: settlementVerified ? "SETTLEMENT" : "UNRESOLVED",
       assumed: false,
@@ -663,6 +674,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       const cod = Math.max(0, numberValue(order.pathaoAuthorizedCodAmount ?? order.totalAmount));
       const advance = Math.max(0, numberValue(order.advance));
       const charge = Math.max(0, numberValue(order.deliveryCharge));
+      const estimatedCourierFee = Math.max(0, numberValue(order.pathaoDeliveryFee ?? order.deliveryCharge));
       let cogs = 0;
       let missingCost = 0;
       for (const item of order.items) {
@@ -681,9 +693,9 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         deliveryIncome: charge,
         cogs,
         missingCost,
-        deliveryBaseCost: charge,
+        deliveryBaseCost: estimatedCourierFee,
         codFeeCost: 0,
-        deliveryCost: charge,
+        deliveryCost: estimatedCourierFee,
         returnCost: 0,
       };
       evaluated[i] = projected;
@@ -1256,15 +1268,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   const childProductMap = new Map<string, ProductAccumulator>();
 
   for (const row of performanceEvaluated) {
-    const performanceItems = merchantFilterActive
-      ? row.order.items.filter((item) => {
-          const ownerId = item.product?.parent.merchantId || null;
-          return omsMerchantSelected
-            ? ownerId === null
-            : ownerId === merchantId;
-        })
-      : row.order.items;
-    const lineTotal = (assumptionMode ? row.order.items : performanceItems).reduce(
+    const lineTotal = row.order.items.reduce(
       (sum, item) => sum + numberValue(item.lineTotal),
       0
     );
@@ -1298,7 +1302,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       const share =
         lineTotal > 0
           ? numberValue(item.lineTotal) / lineTotal
-          : 1 / Math.max(1, assumptionMode ? row.order.items.length : performanceItems.length);
+          : 1 / Math.max(1, row.order.items.length);
 
       const parent =
         parentProductMap.get(parentId) ||
@@ -1386,7 +1390,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     campaignNames: string[]
   ): ProductPerformanceChildRow {
     const grossProfit =
-      row.merchandiseSales - row.cogs - row.deliveryCost;
+      row.merchandiseSales - row.cogs - row.deliveryCost - row.returnCharge;
     const totalInvoices = row.invoiceIds.size;
     const deliveredInvoices = row.deliveredInvoiceIds.size;
 
@@ -1540,6 +1544,8 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       : merchants.find((row) => row.id === merchantId)?.name || "Selected Merchant";
 
   const warnings: string[] = [];
+  const missingVerifiedCourierFees = selected.filter((row) => row.missingCourierFee && (row.delivered || row.returned)).length;
+  if (missingVerifiedCourierFees) warnings.push(missingVerifiedCourierFees + " verified delivered/returned parcel(s) have no readable courier fee in their saved payment rows. Their profit is provisional until the original settlement CSV with fee fields is imported.");
   const unknownVerified = selected.filter((row) => row.settlementVerified && !row.delivered && !row.returned && !row.partial && !row.cancelled).length;
   if (unknownVerified) warnings.push(unknownVerified + " payment-verified parcel(s) have no recognized delivery/return outcome. Their revenue is not assumed; review the CSV order status.");
   if (reconciledAds.excludedMetaRows || reconciledAds.excludedCsvUploads) {
@@ -1704,7 +1710,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         <section className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-sm text-amber-950">
           <p className="font-bold">ASSUMPTION MODE · Projected report, not verified profit</p>
           <p className="mt-1">Eligible unpaid parcels are treated as fully delivered, including delivered parcels awaiting payment. Returns, cancellations, partial returns and partial deliveries are not projected. Verified CSV amounts remain unchanged.</p>
-          <p className="mt-1">Estimated COD uses OMS order total or authorized COD override plus customer advance. OMS customer delivery charge is used as an estimated courier fee; extra COD fees are not estimated. Actual courier fees may differ.</p>
+          <p className="mt-1">Estimated COD uses OMS order total or authorized COD override plus customer advance. Saved Pathao delivery fee is used for estimated courier cost; OMS customer delivery charge is a fallback only. Extra COD fees are not estimated. Actual courier fees may differ.</p>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             <MiniStat label="Assumed delivered parcels" value={String(assumedSelected.length)} />
             <MiniStat label="Projected additional revenue" value={taka(assumedRevenue)} />
@@ -1876,7 +1882,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           <CalcLine label="Merchandise revenue inside collected amount" value={merchandiseRevenue} muted />
           <CalcLine label="Customer delivery charge inside revenue" value={customerDeliveryIncome} muted />
           <CalcLine label="Product buying cost / COGS" value={-productCogs} />
-          <CalcLine label="Pathao base delivery fee (all finalized parcels)" value={-deliveryBaseCost} />
+          <CalcLine label="Pathao base delivery fee (before discounts)" value={-deliveryBaseCost} />
           <CalcLine label="Pathao COD fee" value={-codFeeCost} />
           <CalcLine label="Pathao delivered courier fee" value={-deliveryCost} />
           <CalcLine label="Pathao returned courier fee" value={-returnCost} />
@@ -1977,16 +1983,16 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <MiniStat label={assumptionMode ? "Delivered incl. assumed" : "Delivered Orders"} value={String(delivered.length)} />
             <MiniStat label="Returned Orders" value={String(returned.length)} />
-            <MiniStat label="Base Delivery Fees · All Finalized" value={taka(deliveryBaseCost)} />
+            <MiniStat label="Base Delivery Fees · Before Discounts" value={taka(deliveryBaseCost)} />
             <MiniStat label="COD Fees" value={taka(codFeeCost)} />
             <MiniStat label="Returned Parcel Courier Fees" value={taka(returnCost)} />
             <MiniStat
-              label="Pathao Total Fees"
+              label="Pathao Final Fees (after discounts)"
               value={taka(deliveryCost + returnCost)}
             />
           </div>
           <p className="mt-4 text-xs text-slate-500">
-            {assumptionMode ? "Projected fees combine actual verified CSV fees and estimated OMS delivery charges for assumed deliveries. No additional COD fee is estimated." : "Only PAYMENT DONE parcels use Pathao payment-sheet Collected Amount, Delivery Fee, COD Fee and Total Fee. Webhook data is used only for parcel status tracking. Unverified parcels contribute Tk 0.00 to Pathao payment accounting until a settlement CSV is verified."}
+            {assumptionMode ? "Projected fees combine actual verified CSV fees and the saved Pathao delivery fee (or OMS delivery charge as fallback) for assumed deliveries. No additional COD fee is estimated." : "Only PAYMENT DONE parcels use Pathao payment-sheet Collected Amount and actual Final Fee (or Total Fee for older formats). Delivery and COD fees are shown before discounts. Webhook data is used only for parcel status tracking. Unverified parcels contribute Tk 0.00 to Pathao payment accounting until a settlement CSV is verified."}
           </p>
         </div>
       </section>

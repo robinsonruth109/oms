@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 
 import { authOptions } from "@/lib/auth";
+import { resolvePathaoSettlementFees } from "@/lib/pathao/settlement-fees";
 import {
   bangladeshDateEndUtc,
   bangladeshDateStartUtc,
@@ -96,6 +97,7 @@ export default async function PathaoPaymentSettlementPage({
           deliveryFee: true,
           codFee: true,
           totalFee: true,
+          rawRow: true,
         },
       })
     : [];
@@ -124,18 +126,11 @@ export default async function PathaoPaymentSettlementPage({
     (sum, row) => sum + Number(row.collectedAmount || 0),
     0
   );
-  const deliveryFeeTotal = verifiedRows.reduce(
-    (sum, row) => sum + Number(row.deliveryFee || 0),
-    0
-  );
-  const codFeeTotal = verifiedRows.reduce(
-    (sum, row) => sum + Number(row.codFee || 0),
-    0
-  );
-  const totalFee = verifiedRows.reduce(
-    (sum, row) => sum + Number(row.totalFee || 0),
-    0
-  );
+  const verifiedFees = verifiedRows.map(resolvePathaoSettlementFees);
+  const deliveryFeeTotal = verifiedFees.reduce((sum, row) => sum + row.deliveryFee, 0);
+  const codFeeTotal = verifiedFees.reduce((sum, row) => sum + row.codFee, 0);
+  const totalFee = verifiedFees.reduce((sum, row) => sum + row.totalFee, 0);
+  const missingFeeCount = verifiedFees.filter((row) => row.source === "MISSING").length;
 
   return (
     <div className="space-y-6">
@@ -211,8 +206,10 @@ export default async function PathaoPaymentSettlementPage({
         <Card label="Collected Amount" value={taka(collectedTotal)} />
         <Card label="Delivery Fee" value={taka(deliveryFeeTotal)} />
         <Card label="COD Fee" value={taka(codFeeTotal)} />
-        <Card label="Total Pathao Fee" value={taka(totalFee)} />
+        <Card label="Final Pathao Fee (after discounts)" value={taka(totalFee)} />
       </section>
+
+      {missingFeeCount > 0 ? <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{missingFeeCount} matched settlement row(s) do not contain readable courier fee columns. Review the original CSV; these fees are not estimated.</section> : null}
 
       {totalUnmatched > 0 ? (
         <section className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">

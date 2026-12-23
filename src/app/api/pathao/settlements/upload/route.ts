@@ -141,7 +141,7 @@ export async function POST(request: Request) {
         "Order consignment id",
         "Consignment id",
         "Consignment"
-      );
+      ).replace(/^["\']|["\']$/g, "");
       const merchantOrderId = pick(
         row,
         "Merchant order id",
@@ -177,9 +177,10 @@ export async function POST(request: Request) {
   const consignmentIds = Array.from(new Set(rows.map((row) => row.consignmentId)));
   const existing = await prisma.pathaoSettlement.findMany({
     where: { consignmentId: { in: consignmentIds } },
-    select: { consignmentId: true },
+    select: { consignmentId: true, orderId: true, upload: { select: { courierId: true } } },
   });
-  const existingIds = new Set(existing.map((row) => row.consignmentId));
+  const existingByConsignment = new Map(existing.map((row) => [row.consignmentId, row]));
+  const existingIds = new Set(existingByConsignment.keys());
 
   const { getPathaoOrderInfo } = await import("@/lib/pathao/client");
 
@@ -188,6 +189,7 @@ export async function POST(request: Request) {
     orderId: string | null;
     apiError: string | null;
     pathaoInfo: unknown;
+    skipExisting?: boolean;
   };
 
   const resolvedRows: ResolvedRow[] = [];
@@ -200,68 +202,114 @@ export async function POST(request: Request) {
         let info: any = null;
         let apiLookupError: string | null = null;
         let apiMerchantOrderId = "";
+        const previous = existingByConsignment.get(item.consignmentId);
+        const scope = { OR: [{ pathaoCourierId: courier.id }, { pathaoCourierId: null }] };
 
-        try {
-          info = await getPathaoOrderInfo(courier.id, item.consignmentId);
-          apiMerchantOrderId = String(
-            info?.merchant_order_id || info?.invoice_id || ""
-          )
-            .trim()
-            .replace(/^["']|["']$/g, "");
-        } catch (error) {
-          apiLookupError =
-            error instanceof Error
-              ? error.message
-              : "Pathao order lookup failed.";
-        }
-
-        // Preferred source: Pathao API result resolved from the consignment ID.
-        // Fallback source: the Merchant order id included in Pathao's own
-        // payment CSV. Historical/return consignment IDs are not always
-        // resolvable through the live Pathao order-info endpoint, but the
-        // settlement sheet still carries the original OMS merchant order ID.
-        const resolvedMerchantOrderId =
-          apiMerchantOrderId || item.merchantOrderId;
-
-        if (!resolvedMerchantOrderId) {
-          return {
-            ...item,
-            apiMerchantOrderId: "",
-            orderId: null,
-            apiError:
-              apiLookupError ||
-              "No merchant order ID was available from Pathao API or payment CSV.",
-            pathaoInfo: info,
-          };
-        }
-
-        const order = await prisma.order.findFirst({
-          where: {
-            OR: [
-              { invoiceId: resolvedMerchantOrderId },
-              { pathaoMerchantOrderId: resolvedMerchantOrderId },
-            ],
-          },
-          select: { id: true },
+        const unresolved = (message: string, skipExisting = false): ResolvedRow => ({
+          ...item, apiMerchantOrderId, orderId: null, apiError: message, pathaoInfo: info, skipExisting,
         });
+
+        if (previous?.upload.courierId && previous.upload.courierId !== courier.id) {
+          return unresolved("Consignment already belongs to another Pathao account; existing payment preserved.", true);
+        }
+
+        // Direct outbound/return consignment IDs are stronger than invoice text.
+        // This also works for old parcels that no longer resolve through the API.
+        const [outbound, returnTrack] = await Promise.all([
+          prisma.order.findUnique({
+            where: { pathaoConsignmentId: item.consignmentId },
+            select: { id: true, pathaoCourierId: true, invoiceId: true, pathaoMerchantOrderId: true },
+          }),
+          prisma.pathaoReturnTrack.findUnique({
+            where: { returnConsignmentId: item.consignmentId },
+            select: { orderId: true, pathaoCourierId: true, merchantOrderId: true },
+          }),
+        ]);
+        let orderId: string | null = null;
+        let resolvedMerchantOrderId = item.merchantOrderId;
+        let resolutionSource = "";
+        if (outbound && returnTrack && outbound.id !== returnTrack.orderId) {
+          return unresolved("Conflicting outbound and return consignment matches; review this row.", Boolean(previous));
+        }
+        if (outbound) {
+          if (outbound.pathaoCourierId && outbound.pathaoCourierId !== courier.id) {
+            return unresolved("Consignment is assigned to another Pathao account.", Boolean(previous));
+          }
+          orderId = outbound.id;
+          resolvedMerchantOrderId = outbound.pathaoMerchantOrderId || outbound.invoiceId || item.merchantOrderId;
+          resolutionSource = "OMS_CONSIGNMENT_ID";
+        } else if (returnTrack) {
+          if (returnTrack.pathaoCourierId !== courier.id) {
+            return unresolved("Return consignment is assigned to another Pathao account.", Boolean(previous));
+          }
+          orderId = returnTrack.orderId;
+          resolvedMerchantOrderId = returnTrack.merchantOrderId || item.merchantOrderId;
+          resolutionSource = "OMS_RETURN_CONSIGNMENT_ID";
+        }
+
+        async function resolveInvoice(ids: string[]) {
+          const keys = Array.from(new Set(ids.filter(Boolean)));
+          if (!keys.length) return [];
+          return prisma.order.findMany({
+            where: { AND: [scope, { OR: [{ invoiceId: { in: keys } }, { pathaoMerchantOrderId: { in: keys } }] }] },
+            select: { id: true, invoiceId: true, pathaoMerchantOrderId: true },
+            take: 2,
+          });
+        }
+
+        if (!orderId && item.merchantOrderId) {
+          const matches = await resolveInvoice([item.merchantOrderId]);
+          if (matches.length === 1) {
+            orderId = matches[0].id;
+            resolutionSource = "CSV_MERCHANT_ORDER_ID";
+          } else if (matches.length > 1) {
+            return unresolved("Multiple OMS orders match this invoice ID; review this row.", Boolean(previous));
+          }
+        }
+
+        if (!orderId) {
+          try {
+            info = await getPathaoOrderInfo(courier.id, item.consignmentId);
+            apiMerchantOrderId = String(info?.merchant_order_id || info?.invoice_id || "").trim().replace(/^["']|["']$/g, "");
+          } catch (error) {
+            apiLookupError = error instanceof Error ? error.message : "Pathao order lookup failed.";
+          }
+          const matches = await resolveInvoice([apiMerchantOrderId, item.merchantOrderId]);
+          if (matches.length === 1) {
+            orderId = matches[0].id;
+            resolvedMerchantOrderId = apiMerchantOrderId || item.merchantOrderId;
+            resolutionSource = "PATHAO_API";
+          } else if (matches.length > 1) {
+            return unresolved("Conflicting invoice matches; review this row.", Boolean(previous));
+          }
+        }
+
+        // Never detach a previously matched settlement just because today's
+        // API can no longer resolve it or the selected CSV contains a conflict.
+        if (previous?.orderId && !orderId) {
+          const saved = await prisma.order.findFirst({
+            where: { id: previous.orderId, ...scope },
+            select: { id: true, invoiceId: true, pathaoMerchantOrderId: true },
+          });
+          if (saved) {
+            orderId = saved.id;
+            resolvedMerchantOrderId = saved.pathaoMerchantOrderId || saved.invoiceId || item.merchantOrderId;
+            resolutionSource = "EXISTING_SETTLEMENT";
+          } else {
+            return unresolved("Existing verified settlement could not be safely resolved; existing payment preserved.", true);
+          }
+        }
+        if (previous?.orderId && orderId && previous.orderId !== orderId) {
+          return unresolved("New match conflicts with existing verified OMS order; existing payment preserved.", true);
+        }
+        if (!orderId) return unresolved(apiLookupError || "No matching OMS consignment or merchant order ID found.");
 
         return {
           ...item,
           apiMerchantOrderId: resolvedMerchantOrderId,
-          orderId: order?.id || null,
-          apiError: order
-            ? null
-            : `OMS order not found for merchant order ID ${resolvedMerchantOrderId}.`,
-          pathaoInfo: info
-            ? {
-                ...info,
-                resolutionSource: apiMerchantOrderId ? "PATHAO_API" : "CSV_MERCHANT_ORDER_ID",
-                apiLookupError,
-              }
-            : {
-                resolutionSource: "CSV_MERCHANT_ORDER_ID",
-                apiLookupError,
-              },
+          orderId,
+          apiError: null,
+          pathaoInfo: { ...(info || {}), resolutionSource, apiLookupError },
         };
       })
     );
@@ -294,6 +342,7 @@ export async function POST(request: Request) {
         else unmatchedCount += 1;
         if (item.apiError) apiErrorCount += 1;
         if (existingIds.has(item.consignmentId)) duplicateCount += 1;
+        if (item.skipExisting) continue;
 
         const data = {
           orderId: item.orderId,

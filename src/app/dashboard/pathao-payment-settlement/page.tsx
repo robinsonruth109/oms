@@ -91,6 +91,7 @@ export default async function PathaoPaymentSettlementPage({
         where: { uploadId: { in: uploadIds } },
         select: {
           orderId: true,
+          uploadId: true,
           collectedAmount: true,
           deliveryFee: true,
           codFee: true,
@@ -100,6 +101,19 @@ export default async function PathaoPaymentSettlementPage({
     : [];
 
   const verifiedRows = settlements.filter((row) => Boolean(row.orderId));
+  const linkedOrderIds = Array.from(new Set(verifiedRows.map((row) => row.orderId).filter((id): id is string => Boolean(id))));
+  const linkedOrders = linkedOrderIds.length ? await prisma.order.findMany({
+    where: { id: { in: linkedOrderIds } },
+    select: { id: true, readyToShipAt: true },
+  }) : [];
+  const orderDateById = new Map(linkedOrders.map((order) => [order.id, getBangladeshDateInputValue(order.readyToShipAt)]));
+  const profitRanges = new Map<string, { from: string; to: string }>();
+  for (const row of verifiedRows) {
+    const date = row.orderId ? orderDateById.get(row.orderId) : undefined;
+    if (!date) continue;
+    const range = profitRanges.get(row.uploadId);
+    profitRanges.set(row.uploadId, range ? { from: date < range.from ? date : range.from, to: date > range.to ? date : range.to } : { from: date, to: date });
+  }
   const totalRows = uploads.reduce((sum, row) => sum + row.rowCount, 0);
   const totalMatched = uploads.reduce((sum, row) => sum + row.matchedCount, 0);
   const totalUnmatched = uploads.reduce(
@@ -206,7 +220,7 @@ export default async function PathaoPaymentSettlementPage({
           <p>
             {totalUnmatched} CSV row(s) in this date range are not linked to an
             OMS order yet. They are not marked PAYMENT DONE and are excluded from
-            verified Profit Margin accounting.
+            verified Profit Margin accounting. Re-upload the original CSV with the correct Pathao account to retry matching.
           </p>
         </section>
       ) : uploads.length ? (
@@ -223,7 +237,7 @@ export default async function PathaoPaymentSettlementPage({
           </h2>
           <p className="mt-1 text-sm text-slate-500">
             Filtered by upload date. Re-uploading a payment file safely refreshes
-            the exact verified amounts on matched OMS orders.
+            the exact verified amounts on matched OMS orders. Profit Margin uses the orders’ shipment dates, so open the corresponding shipment range below, not the upload date.
           </p>
         </div>
 
@@ -239,11 +253,13 @@ export default async function PathaoPaymentSettlementPage({
                   <th className="px-5 py-3 text-right">Payment Done</th>
                   <th className="px-5 py-3 text-right">Unmatched</th>
                   <th className="px-5 py-3 text-right">Updated Existing</th>
+                  {session.user.role === "ADMIN" ? <th className="px-5 py-3">Profit Margin</th> : null}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {uploads.map((upload) => (
-                  <tr key={upload.id}>
+                {uploads.map((upload) => {
+                  const range = profitRanges.get(upload.id);
+                  return <tr key={upload.id}>
                     <td className="px-5 py-4 whitespace-nowrap">
                       {upload.createdAt.toLocaleString("en-BD", {
                         timeZone: "Asia/Dhaka",
@@ -263,8 +279,9 @@ export default async function PathaoPaymentSettlementPage({
                     <td className="px-5 py-4 text-right">
                       {upload.duplicateCount}
                     </td>
-                  </tr>
-                ))}
+                    {session.user.role === "ADMIN" ? <td className="px-5 py-4">{range ? <a href={"/dashboard/profit-margin?" + new URLSearchParams(range).toString()} className="inline-flex whitespace-nowrap rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-800 hover:bg-slate-50">View Profit Margin</a> : <span className="text-xs text-slate-500">No linked rows</span>}{range ? <p className="mt-1 whitespace-nowrap text-xs text-slate-500">{range.from} to {range.to}</p> : null}</td> : null}
+                  </tr>;
+                })}
               </tbody>
             </table>
           </div>

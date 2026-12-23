@@ -1,6 +1,8 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import type { ReactElement, ReactNode } from "react";
+import type { Prisma } from "@prisma/client";
+import { pathaoLifecycleOutcome, resolvePathaoSettlementOutcome } from "@/lib/pathao/settlement-outcome";
 import {
   AlertTriangle,
   CircleDollarSign,
@@ -218,6 +220,14 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     toMonth + "-" + String(toMonthDays).padStart(2, "0")
   );
   const { prisma } = await import("@/lib/prisma");
+  // Keep shipment-date cohorts; include historical orders verified by a CSV even if their outbound ID is missing.
+  const cohortWhere: Prisma.OrderWhereInput = {
+    readyToShipAt: { gte: start, lte: end },
+    OR: [
+      { pathaoConsignmentId: { not: null } },
+      { pathaoPaymentStatus: "PAYMENT_DONE", pathaoPaymentVerifiedAt: { not: null } },
+    ],
+  };
 
   const [sources, couriers, merchants, webhooks, financeRows, dollarRates, metaRowsRaw, csvUploads, salaryProfiles, shopSetting] =
     await Promise.all([
@@ -243,8 +253,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
           orderId: { not: null },
           order: {
             is: {
-              readyToShipAt: { gte: start, lte: end },
-              pathaoConsignmentId: { not: null },
+              ...cohortWhere,
             },
           },
         },
@@ -350,10 +359,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   // Profit Margin cohort is shipment-date based. Do not require a webhook:
   // a Pathao settlement sheet can verify a parcel even if callback history is incomplete.
   const orders = await prisma.order.findMany({
-        where: {
-          readyToShipAt: { gte: start, lte: end },
-          pathaoConsignmentId: { not: null },
-        },
+        where: cohortWhere,
         select: {
           id: true,
           invoiceId: true,
@@ -414,6 +420,20 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         },
       });
 
+  // Read the persisted CSV rows as the accounting source of truth, including past uploads.
+  const cohortOrderIds = orders.map((order) => order.id);
+  const settlementRows = cohortOrderIds.length ? await prisma.pathaoSettlement.findMany({
+    where: { orderId: { in: cohortOrderIds } },
+    select: { orderId: true, orderStatus: true, paymentStatus: true, orderType: true, collectedAmount: true, deliveryFee: true, codFee: true, totalFee: true },
+  }) : [];
+  const settlementsByOrder = new Map<string, typeof settlementRows>();
+  for (const row of settlementRows) {
+    if (!row.orderId) continue;
+    const rows = settlementsByOrder.get(row.orderId) || [];
+    rows.push(row);
+    settlementsByOrder.set(row.orderId, rows);
+  }
+
   const eventMap = new Map<string, typeof webhooks>();
   for (const webhook of webhooks) {
     if (!webhook.orderId) continue;
@@ -427,6 +447,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     delivered: boolean;
     returned: boolean;
     partial: boolean;
+    cancelled: boolean;
     latest: string;
     revenue: number;
     codRevenue: number;
@@ -500,7 +521,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
 
     let ownedCogs = 0;
     let ownedMissingCost = 0;
-    if (row.delivered && (!assumptionMode || row.settlementVerified || row.assumed)) {
+    if (row.delivered && (row.settlementVerified || row.assumed)) {
       for (const item of ownedItems) {
         const result = cogsForItem(item);
         ownedCogs += result.amount;
@@ -543,6 +564,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     let deliveredAt = -1;
     let returnedAt = -1;
     let partialAt = -1;
+    let cancelledAt = -1;
     let latest = "unknown";
     let latestAt = -1;
 
@@ -553,58 +575,38 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         latestAt = time;
         latest = name;
       }
-      if (name === "order.delivered" || name === "delivered") {
-        deliveredAt = time;
-      }
-      if (name === "order.partial-delivery" || name === "partial-delivery") {
-        partialAt = time;
-      }
-      if (
-        name === "order.returned" ||
-        name === "order.return" ||
-        name === "order.return-id-created" ||
-        name === "order.return-in-transit" ||
-        name === "order.returned-to-merchant" ||
-        name === "order.paid-return" ||
-        name === "returned" ||
-        name === "return"
-      ) {
-        returnedAt = Math.max(returnedAt, time);
-      }
+      const outcome = pathaoLifecycleOutcome(name);
+      if (outcome === "DELIVERED") deliveredAt = Math.max(deliveredAt, time);
+      if (outcome === "PARTIAL") partialAt = Math.max(partialAt, time);
+      if (outcome === "CANCELLED") cancelledAt = Math.max(cancelledAt, time);
+      if (outcome === "RETURNED") returnedAt = Math.max(returnedAt, time);
     }
 
-    // Webhook/saved Pathao fields are lifecycle-only. They may classify the
-    // parcel as delivered/returned, but they never provide accounting money.
-    const savedStatus = `${order.pathaoOrderStatusSlug || ""} ${order.pathaoOrderStatus || ""}`
-      .toLowerCase()
-      .replace(/[_-]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const savedReturned = savedStatus.includes("return");
-    const savedDelivered = savedStatus.includes("deliver") && !savedReturned;
-    const hasLifecycleEvent = deliveredAt >= 0 || returnedAt >= 0 || partialAt >= 0;
+    const savedStatus = `${order.pathaoOrderStatusSlug || ""} ${order.pathaoOrderStatus || ""}`.trim();
+    const eventOutcomeAt = Math.max(deliveredAt, returnedAt, partialAt, cancelledAt);
+    const lifecycleOutcome = eventOutcomeAt < 0
+      ? pathaoLifecycleOutcome(order.pathaoOrderStatusSlug) || pathaoLifecycleOutcome(order.pathaoOrderStatus)
+      : returnedAt === eventOutcomeAt ? "RETURNED"
+      : partialAt === eventOutcomeAt ? "PARTIAL"
+      : cancelledAt === eventOutcomeAt ? "CANCELLED"
+      : "DELIVERED";
 
-    const returned = returnedAt >= 0
-      ? returnedAt >= deliveredAt
-      : !hasLifecycleEvent && savedReturned;
-    const delivered = deliveredAt >= 0
-      ? deliveredAt > returnedAt
-      : !hasLifecycleEvent && savedDelivered;
-    const partial = !delivered && !returned && partialAt >= 0;
-
-    const settlementVerified =
-      order.pathaoPaymentStatus === "PAYMENT_DONE" &&
-      Boolean(order.pathaoPaymentVerifiedAt);
-
+    const sheetRows = settlementsByOrder.get(order.id) || [];
+    const settlementVerified = sheetRows.length > 0 ||
+      (order.pathaoPaymentStatus === "PAYMENT_DONE" && Boolean(order.pathaoPaymentVerifiedAt));
+    const outcome = resolvePathaoSettlementOutcome(sheetRows, lifecycleOutcome);
+    const returned = outcome === "RETURNED";
+    const delivered = outcome === "DELIVERED";
+    const partial = outcome === "PARTIAL";
+    const cancelled = outcome === "CANCELLED";
+    // Sum each unique consignment once; snapshots are a compatibility fallback only.
+    const sheetTotal = (key: "collectedAmount" | "deliveryFee" | "codFee" | "totalFee", fallback: unknown) =>
+      sheetRows.length ? sheetRows.reduce((sum, row) => sum + numberValue(row[key]), 0) : numberValue(fallback);
     const codDue = numberValue(order.totalAmount);
-    const codRevenue =
-      delivered && settlementVerified
-        ? Math.max(0, numberValue(order.pathaoSettlementCollectedAmount))
-        : 0;
-    const advanceRevenue =
-      delivered && settlementVerified ? numberValue(order.advance) : 0;
-    const revenue =
-      delivered && settlementVerified ? codRevenue + advanceRevenue : 0;
+    const codRevenue = delivered && settlementVerified
+      ? Math.max(0, sheetTotal("collectedAmount", order.pathaoSettlementCollectedAmount)) : 0;
+    const advanceRevenue = delivered && settlementVerified ? numberValue(order.advance) : 0;
+    const revenue = codRevenue + advanceRevenue;
     const billed = delivered ? codDue + numberValue(order.advance) : 0;
 
     let cogs = 0;
@@ -617,15 +619,9 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       }
     }
 
-    const deliveryBaseCost = settlementVerified
-      ? numberValue(order.pathaoSettlementDeliveryFee)
-      : 0;
-    const codFeeCost = settlementVerified
-      ? numberValue(order.pathaoSettlementCodFee)
-      : 0;
-    const parcelCourierCost = settlementVerified
-      ? numberValue(order.pathaoSettlementTotalFee)
-      : 0;
+    const deliveryBaseCost = settlementVerified ? sheetTotal("deliveryFee", order.pathaoSettlementDeliveryFee) : 0;
+    const codFeeCost = settlementVerified ? sheetTotal("codFee", order.pathaoSettlementCodFee) : 0;
+    const parcelCourierCost = settlementVerified ? sheetTotal("totalFee", order.pathaoSettlementTotalFee) : 0;
 
     const deliveryCost = delivered && settlementVerified ? parcelCourierCost : 0;
     const returnCost = returned && settlementVerified ? parcelCourierCost : 0;
@@ -635,7 +631,8 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       delivered,
       returned,
       partial,
-      latest: latest === "unknown" ? savedStatus || "unknown" : latest,
+      cancelled,
+      latest: sheetRows.length && outcome ? "settlement." + outcome.toLowerCase() : latest === "unknown" ? savedStatus || "unknown" : latest,
       revenue,
       codRevenue,
       advanceRevenue,
@@ -656,14 +653,13 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     });
   }
 
-  const assumedOrders = new Map<string, Evaluated>();
   if (assumptionMode) {
     for (let i = 0; i < evaluated.length; i++) {
       const row = evaluated[i];
       const order = row.order;
       // Also include full-delivered but unpaid orders: they are pending in the
       // existing financial performance report. Never include returns/partials.
-      if (row.returned || row.partial || !canAssumeDelivery(order, row.latest, row.settlementVerified)) continue;
+      if (row.returned || row.partial || row.cancelled || !canAssumeDelivery(order, row.latest, row.settlementVerified)) continue;
       const cod = Math.max(0, numberValue(order.pathaoAuthorizedCodAmount ?? order.totalAmount));
       const advance = Math.max(0, numberValue(order.advance));
       const charge = Math.max(0, numberValue(order.deliveryCharge));
@@ -691,7 +687,6 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         returnCost: 0,
       };
       evaluated[i] = projected;
-      assumedOrders.set(order.id, projected);
     }
   }
 
@@ -1182,239 +1177,27 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
   }
 
 
-  // Parent Code Performance is invoice-date based, not webhook-callback-date based.
-  // The invoice population comes from Pathao-submitted orders whose Ready To Ship
-  // business date is inside the selected range. Pathao events are then used only
-  // to classify those exact invoices by their latest verified outcome currently available.
-  const performanceOrders = await prisma.order.findMany({
-    where: {
-      readyToShipAt: { gte: start, lte: end },
-      pathaoConsignmentId: { not: null },
-      ...(sourceId ? { sourceId } : {}),
-      ...(courierId ? { pathaoCourierId: courierId } : {}),
-      ...(merchantFilterActive
-        ? {
-            items: {
-              some: {
-                product: {
-                  parent: omsMerchantSelected
-                    ? { merchantId: null }
-                    : { merchantId },
-                },
-              },
-            },
-          }
-        : {}),
-    },
-    select: {
-      id: true,
-      invoiceId: true,
-      sourceId: true,
-      pathaoCourierId: true,
-      totalAmount: true,
-      advance: true,
-      deliveryCharge: true,
-      pathaoDeliveryFee: true,
-      pathaoAmountToCollect: true,
-      pathaoAuthorizedCodAmount: true,
-      pathaoOrderStatus: true,
-      pathaoOrderStatusSlug: true,
-      pathaoPaymentStatus: true,
-      pathaoPaymentVerifiedAt: true,
-      pathaoSettlementCollectedAmount: true,
-      pathaoSettlementDeliveryFee: true,
-      pathaoSettlementCodFee: true,
-      pathaoSettlementTotalFee: true,
-      source: { select: { id: true, name: true, type: true } },
-      items: {
-        select: {
-          id: true,
-          quantity: true,
-          lineTotal: true,
-          productSku: true,
-          productName: true,
-          product: {
-            select: {
-              id: true,
-              inventoryKind: true,
-              purchasePrice: true,
-              unitsPerSale: true,
-              parent: {
-                select: {
-                  id: true,
-                  sku: true,
-                  name: true,
-                  stockMode: true,
-                  merchantId: true,
-                  purchasePrice: true,
-                },
-              },
-              bundleComponents: {
-                select: {
-                  units: true,
-                  componentProduct: { select: { purchasePrice: true } },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  const performanceOrderIds = performanceOrders.map((order) => order.id);
-  const performanceWebhooks = performanceOrderIds.length
-    ? await prisma.pathaoWebhookEvent.findMany({
-        where: {
-          signatureValid: true,
-          processed: true,
-          orderId: { in: performanceOrderIds },
-        },
-        orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
-        select: {
-          id: true,
-          orderId: true,
-          eventName: true,
-          receivedAt: true,
-          rawPayload: true,
-        },
-      })
-    : [];
-
-  const performanceEventMap = new Map<string, typeof performanceWebhooks>();
-  for (const webhook of performanceWebhooks) {
-    if (!webhook.orderId) continue;
-    const list = performanceEventMap.get(webhook.orderId) || [];
-    list.push(webhook);
-    performanceEventMap.set(webhook.orderId, list);
-  }
-
-  type PerformanceOrder = {
-    order: (typeof performanceOrders)[number];
-    latest: string;
-    delivered: boolean;
-    returnedToMerchant: boolean;
-    cancelled: boolean;
-    pending: boolean;
-    deliveryCost: number;
-    returnCost: number;
-    realizedMerchandise: number;
-    assumed: boolean;
-  };
-
-  const performanceEvaluated: PerformanceOrder[] = performanceOrders.map(
-    (order) => {
-      const events = performanceEventMap.get(order.id) || [];
-
-      let latest = "";
-      let latestAt = -1;
-      let deliveredAt = -1;
-      let returnedAt = -1;
-      let cancelledAt = -1;
-
-      for (const webhook of events) {
-        const name = eventName(webhook.eventName);
-        const time = webhook.receivedAt.getTime();
-
-        if (time >= latestAt) {
-          latestAt = time;
-          latest = name;
-        }
-
-        if (name === "order.delivered" || name === "delivered") {
-          deliveredAt = Math.max(deliveredAt, time);
-        }
-
-        if (
-          name === "order.returned-to-merchant" ||
-          name === "returned-to-merchant" ||
-          name === "order.paid-return" ||
-          name === "paid-return" ||
-          name === "order.returned" ||
-          name === "returned" ||
-          name === "order.return"
-        ) {
-          returnedAt = Math.max(returnedAt, time);
-        }
-
-        if (name.includes("cancel")) {
-          cancelledAt = Math.max(cancelledAt, time);
-        }
-      }
-
-      const savedStatus = `${order.pathaoOrderStatusSlug || ""} ${order.pathaoOrderStatus || ""}`
-        .toLowerCase()
-        .replace(/[_-]+/g, " ")
-        .replace(/\s+/g, " ")
-        .trim();
-
-      const eventOutcomeAt = Math.max(deliveredAt, returnedAt, cancelledAt);
-      const hasEventOutcome = eventOutcomeAt >= 0;
-      const returnedToMerchant = hasEventOutcome
-        ? returnedAt >= 0 && returnedAt === eventOutcomeAt
-        : savedStatus.includes("return");
-      const cancelled = hasEventOutcome
-        ? cancelledAt >= 0 && cancelledAt === eventOutcomeAt
-        : savedStatus.includes("cancel");
-      const delivered = hasEventOutcome
-        ? deliveredAt >= 0 && deliveredAt === eventOutcomeAt
-        : savedStatus.includes("deliver") &&
-          !savedStatus.includes("return") &&
-          !savedStatus.includes("cancel");
-      const pending = !delivered && !returnedToMerchant && !cancelled;
-
-      const paymentVerified =
-        order.pathaoPaymentStatus === "PAYMENT_DONE" &&
-        Boolean(order.pathaoPaymentVerifiedAt);
-
-      const projected = assumedOrders.get(order.id);
-      if (projected) {
-        return {
-          order,
-          latest: projected.latest,
-          delivered: true,
-          returnedToMerchant: false,
-          cancelled: false,
-          pending: false,
-          deliveryCost: projected.deliveryCost,
-          returnCost: 0,
-          realizedMerchandise: Math.max(0, projected.revenue - projected.deliveryIncome),
-          assumed: true,
-        };
-      }
-
-      const collectedAmount = paymentVerified
-        ? numberValue(order.pathaoSettlementCollectedAmount)
-        : 0;
-      const realizedRevenue =
-        delivered && paymentVerified
-          ? collectedAmount + numberValue(order.advance)
-          : 0;
-      const realizedMerchandise =
-        delivered && paymentVerified
-          ? Math.max(0, realizedRevenue - numberValue(order.deliveryCharge))
-          : 0;
-
-      const totalSettlementFee = paymentVerified
-        ? numberValue(order.pathaoSettlementTotalFee)
-        : 0;
-
-      return {
-        order,
-        latest: latest || savedStatus || "unknown",
-        delivered,
-        returnedToMerchant,
-        cancelled,
-        pending,
-        deliveryCost:
-          delivered && paymentVerified ? totalSettlementFee : 0,
-        returnCost:
-          returnedToMerchant && paymentVerified ? totalSettlementFee : 0,
-        realizedMerchandise,
-        assumed: false,
-      };
-    }
-  );
+  // Use the exact same shipment cohort and verified outcome for Parent/Child Code Performance.
+  // Re-querying and classifying separately previously allowed the two totals to disagree.
+  const performanceEvaluated = evaluated
+    .filter((row) =>
+      (!sourceId || row.order.sourceId === sourceId) &&
+      (!courierId || row.order.pathaoCourierId === courierId) &&
+      (!merchantFilterActive || row.order.items.some(itemMatchesMerchant))
+    )
+    .map((row) => ({
+      order: row.order,
+      latest: row.latest,
+      delivered: row.delivered,
+      returnedToMerchant: row.returned,
+      cancelled: row.cancelled,
+      pending: !row.delivered && !row.returned && !row.cancelled,
+      deliveryCost: row.deliveryCost,
+      returnCost: row.returnCost,
+      realizedMerchandise: Math.max(0, row.revenue - row.deliveryIncome),
+      settlementVerified: row.settlementVerified,
+      assumed: row.assumed,
+    }));
 
   type ProductAccumulator = {
     parentId: string;
@@ -1492,8 +1275,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
     const cancelledStatus = row.cancelled;
     const deliveredStatus =
       row.delivered &&
-      (row.assumed || (row.order.pathaoPaymentStatus === "PAYMENT_DONE" &&
-      Boolean(row.order.pathaoPaymentVerifiedAt)));
+      (row.assumed || row.settlementVerified);
 
     for (const item of row.order.items) {
       if (merchantFilterActive) {
@@ -1758,6 +1540,8 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       : merchants.find((row) => row.id === merchantId)?.name || "Selected Merchant";
 
   const warnings: string[] = [];
+  const unknownVerified = selected.filter((row) => row.settlementVerified && !row.delivered && !row.returned && !row.partial && !row.cancelled).length;
+  if (unknownVerified) warnings.push(unknownVerified + " payment-verified parcel(s) have no recognized delivery/return outcome. Their revenue is not assumed; review the CSV order status.");
   if (reconciledAds.excludedMetaRows || reconciledAds.excludedCsvUploads) {
     warnings.push("Ads cost overlap protection: " + reconciledAds.excludedMetaRows + " Meta daily row(s) and " + reconciledAds.excludedCsvUploads + " overlapping/duplicate legacy CSV upload(s) were excluded. Distinct CSV files are added; their selected account/day takes precedence over Meta. Legacy CSV is a fallback on uncovered days.");
   }
@@ -1912,7 +1696,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
         </form>
         <p className="mt-3 text-xs text-slate-500">
           Profit period: {from} to {to} · {selectedMerchant} · {selectedSource} · {selectedCourier}.
-          Order cohort is based on Ready-to-Ship / Pathao-submitted date. The latest verified Pathao outcome currently available is used, even if that status arrived after the selected date.
+          Order cohort uses Ready-to-Ship dates, not payment upload dates. Matched CSV settlement amounts and outcomes are included even when payment was uploaded later.
         </p>
       </section>
 

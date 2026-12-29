@@ -1,5 +1,8 @@
 import "server-only";
 
+import { reconcileAdsSpend, csvSourceIds } from "@/lib/ads-cost/accounting";
+import { csvCostMapping } from "@/lib/ads-cost/csv-merchant-mapping";
+
 import {
   bangladeshDateEndUtc,
   bangladeshDateStartUtc,
@@ -127,7 +130,7 @@ export async function calculateMerchantProfitLoss(
   const allocatedProductIds = Array.from(new Set((merchantScope?.stockAllocations || []).map((row) => row.productId)));
   const allocatedParentIds = Array.from(new Set((merchantScope?.stockAllocations || []).map((row) => row.parentId)));
 
-  const [webhooks, dollarRates, adSpends, operatingCosts, shopSetting] = await Promise.all([
+  const [webhooks, dollarRates, metaRows, csvUploads, operatingCosts, shopSetting] = await Promise.all([
     prisma.pathaoWebhookEvent.findMany({
       where: {
         signatureValid: true,
@@ -164,20 +167,6 @@ export async function calculateMerchantProfitLoss(
     prisma.metaDailySpend.findMany({
       where: {
         spendDate: { gte: start, lte: end },
-        campaign: {
-          mapping: {
-            is: {
-              OR: [
-                { merchantId },
-                {
-                  merchantAllocations: {
-                    some: { merchantId, fromDate: from, toDate: to },
-                  },
-                },
-              ],
-            },
-          },
-        },
       },
       orderBy: [{ spendDate: "asc" }, { campaignNameSnapshot: "asc" }],
       select: {
@@ -186,6 +175,7 @@ export async function calculateMerchantProfitLoss(
         amountSpent: true,
         currency: true,
         campaignNameSnapshot: true,
+        adAccount: { select: { id: true } },
         campaign: {
           select: {
             id: true,
@@ -203,6 +193,11 @@ export async function calculateMerchantProfitLoss(
         },
       },
     }),
+    prisma.adsCostUpload.findMany({
+      where: { uploadDate: { gte: start, lte: end } },
+      orderBy: [{ uploadDate: "asc" }, { createdAt: "desc" }],
+      include: { items: { include: { sources: { select: { sourceId: true } } } } },
+    }),
     prisma.merchantOperatingCost.findMany({
       where: { merchantId },
       orderBy: { costMonth: "asc" },
@@ -218,6 +213,25 @@ export async function calculateMerchantProfitLoss(
   ]);
 
   const defaultDollarRate = numberValue(shopSetting?.defaultDollarRate) || 127.5;
+
+  // Reconcile all account/day coverage before merchant filtering, just as admin
+  // Profit Margin does. CSV amounts are row-level; never double-count Meta.
+  const reconciled = reconcileAdsSpend(metaRows, csvUploads);
+  const adSpends = [
+    ...reconciled.meta,
+    ...reconciled.csv.flatMap(upload => upload.items.map(item => ({
+      id: "CSV:" + item.id,
+      spendDate: upload.uploadDate,
+      amountSpent: item.amountSpent,
+      currency: "USD",
+      campaignNameSnapshot: item.campaignName,
+      adAccount: { id: "CSV:" + (upload.scopeKey || "LEGACY") },
+      campaign: {
+        id: "CSV:" + item.id,
+        mapping: csvCostMapping(item, csvSourceIds(item)),
+      },
+    }))),
+  ];
 
   const orderIds = Array.from(
     new Set(
@@ -510,6 +524,8 @@ export async function calculateMerchantProfitLoss(
       merchantShare = Math.max(0, Math.min(1, 1 - totalPartial / totalCampaignSpend));
     }
     const nativeAmount = fullNativeAmount * merchantShare;
+    // Do not expose other merchants' campaign names in the portal.
+    if (nativeAmount <= 0) continue;
     let bdtAmount = 0;
 
     if (currency === "BDT" || currency === "TK" || currency === "TAKA") {
@@ -518,6 +534,7 @@ export async function calculateMerchantProfitLoss(
       const day = getBangladeshDateInputValue(row.spendDate);
       const dailyRate = dollarByDay.get(day) || 0;
       const rate = dailyRate > 0 ? dailyRate : defaultDollarRate;
+      if (dailyRate <= 0) missingDollarRateDays.add(day);
       bdtAmount = nativeAmount * rate;
     } else if (nativeAmount > 0) {
       unsupportedAdCurrencies.add(currency);

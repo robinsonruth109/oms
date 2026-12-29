@@ -1020,8 +1020,11 @@ model AdsCostItem {
   sources AdsCostItemSource[]
   reportGroupId String?
   reportGroup MetaCampaignReportGroup? @relation(fields: [reportGroupId], references: [id], onDelete: SetNull)
+  // Campaign-level cost allocation, independent of Product Master ownership. NULL = OMS.
+  mainMerchantId String?
+  mainMerchant Merchant? @relation("CsvMainMerchant", fields: [mainMerchantId], references: [id], onDelete: SetNull)
   partialMerchantId String?
-  partialMerchant Merchant? @relation(fields: [partialMerchantId], references: [id], onDelete: SetNull)
+  partialMerchant Merchant? @relation("CsvPartialMerchant", fields: [partialMerchantId], references: [id], onDelete: SetNull)
   partialAmountUsd Decimal @default(0) @db.Decimal(10, 2)
 
   createdAt DateTime @default(now())
@@ -1031,6 +1034,7 @@ model AdsCostItem {
   @@index([productParentId])
   @@index([sourceId])
   @@index([reportGroupId])
+  @@index([mainMerchantId])
   @@index([partialMerchantId])
 }
 
@@ -1355,7 +1359,8 @@ model Merchant {
   purchaseOrders   PurchaseOrder[]
   campaignMappings MetaCampaignMapping[]
   campaignMerchantAllocations MetaCampaignMerchantAllocation[]
-  csvPartialAds AdsCostItem[]
+  csvMainAds    AdsCostItem[] @relation("CsvMainMerchant")
+  csvPartialAds AdsCostItem[] @relation("CsvPartialMerchant")
   couriers         MerchantCourier[]
   dollarRecharges  MerchantDollarRecharge[]
   operatingCosts   MerchantOperatingCost[]

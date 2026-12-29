@@ -13,7 +13,7 @@ export default async function AdsCostUploadPage() {
   if (session.user.role !== "ADMIN") redirect("/dashboard");
   const { prisma } = await import("@/lib/prisma");
   const [parents, sources, accounts, merchants, uploads, metaMappings] = await Promise.all([
-    prisma.productParent.findMany({ orderBy: { sku: "asc" }, select: { id: true, sku: true, name: true, merchantId: true } }),
+    prisma.productParent.findMany({ orderBy: { sku: "asc" }, select: { id: true, sku: true, name: true } }),
     prisma.orderSource.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, type: true } }),
     prisma.metaAdAccount.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, metaAccountId: true } }),
     prisma.merchant.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true } }),
@@ -33,7 +33,7 @@ export default async function AdsCostUploadPage() {
         uploads={uploads.map(u => ({
         id: u.id, uploadDate: getBangladeshDateInputValue(u.uploadDate), fileName: u.fileName,
         scopeKey: u.scopeKey, totalAmount: Number(u.totalAmount),
-        items: u.items.map(i => ({ id: i.id, campaignName: i.campaignName, amountSpent: Number(i.amountSpent), productParentId: i.productParentId, sourceIds: csvSourceIds(i), reportGroupId:i.reportGroupId, partialMerchantId:i.partialMerchantId, partialAmountUsd:Number(i.partialAmountUsd) })),
+        items: u.items.map(i => ({ id: i.id, campaignName: i.campaignName, amountSpent: Number(i.amountSpent), productParentId: i.productParentId, sourceIds: csvSourceIds(i), reportGroupId:i.reportGroupId, mainMerchantId:i.mainMerchantId, partialMerchantId:i.partialMerchantId, partialAmountUsd:Number(i.partialAmountUsd) })),
       }))} />
     </div>
   );

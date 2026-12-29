@@ -16,6 +16,7 @@ import {
 
 import { authOptions } from "@/lib/auth";
 import { reconcileAdsSpend, csvSourceIds } from "@/lib/ads-cost/accounting";
+import { csvCostMapping } from "@/lib/ads-cost/csv-merchant-mapping";
 import {
   bangladeshDateEndUtc,
   bangladeshDateStartUtc,
@@ -316,7 +317,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       prisma.adsCostUpload.findMany({
         where: { uploadDate: { gte: start, lte: end } },
         orderBy: [{ uploadDate: "asc" }, { createdAt: "desc" }],
-        include: { items: { include: { productParent: { select: { merchantId: true } }, sources: { select: { sourceId: true } } } } },
+        include: { items: { include: { sources: { select: { sourceId: true } } } } },
       }),
       prisma.salaryProfile.findMany({
         include: {
@@ -346,13 +347,7 @@ async function buildProfitMargin({ searchParams }: Props, snapshot: boolean): Pr
       adAccount: { id: "CSV:" + (upload.scopeKey || "LEGACY"), name: "CSV Upload · " + (upload.fileName || getBangladeshDateInputValue(upload.uploadDate)) },
       campaign: {
         id: "CSV:" + item.id,
-        mapping: item.productParentId && csvSourceIds(item).length ? {
-          productParentId: item.productParentId,
-          reportGroupId: item.reportGroupId,
-          merchantId: item.productParent?.merchantId || null,
-          merchantAllocations: item.partialMerchantId && Number(item.partialAmountUsd)>0 ? [{ merchantId:item.partialMerchantId, amountUsd:item.partialAmountUsd }] : [],
-          sources: csvSourceIds(item).map(sourceId=>({sourceId})),
-        } : null,
+        mapping: csvCostMapping(item, csvSourceIds(item)),
       },
     }))),
   ];

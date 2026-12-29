@@ -21,6 +21,8 @@ function refreshCosts() {
   revalidatePath("/dashboard/ads-cost/report");
   revalidatePath("/dashboard/profit-margin");
   revalidatePath("/dashboard/ads-cost/sync");
+  revalidatePath("/dashboard/merchant");
+  revalidatePath("/dashboard/merchant/profit-loss");
 }
 
 export async function saveAdsCostUpload(payload: {
@@ -70,38 +72,40 @@ export async function saveAdsCostUpload(payload: {
   }
 }
 
-type MappingInput = { id: string; productParentId: string; sourceIds: string[]; partialMerchantId: string; partialAmountUsd: number };
+type MappingInput = { id: string; productParentId: string; sourceIds: string[]; mainMerchantId: string; partialMerchantId: string; partialAmountUsd: number };
 const cleanIds = (ids: string[]) => [...new Set((Array.isArray(ids) ? ids : []).map(id => String(id).trim()).filter(Boolean))].sort();
 
 export async function saveAdsCostMappings(input: MappingInput[]): Promise<ActionResult> {
   if (!(await isAdmin())) return { success: false, message: "Unauthorized action." };
   try {
     if (!Array.isArray(input) || !input.length || input.length > 1000) throw new Error("Select 1–1000 mapping changes.");
-    const rows = [...new Map(input.map(r => [String(r.id), { id: String(r.id), productParentId: String(r.productParentId || "").trim(), sourceIds: cleanIds(r.sourceIds), partialMerchantId: String(r.partialMerchantId || "").trim(), partialAmountUsd: Number(r.partialAmountUsd) }])).values()];
+    const rows = [...new Map(input.map(r => [String(r.id), { id: String(r.id), productParentId: String(r.productParentId || "").trim(), sourceIds: cleanIds(r.sourceIds), mainMerchantId: String(r.mainMerchantId || "").trim(), partialMerchantId: String(r.partialMerchantId || "").trim(), partialAmountUsd: Number(r.partialAmountUsd) }])).values()];
     if (rows.some(r => Boolean(r.productParentId) !== Boolean(r.sourceIds.length))) throw new Error("Choose Product Parent and at least one Source, or clear both to unmap.");
+    if (rows.some(r => !r.productParentId && r.mainMerchantId)) throw new Error("Choose a Product Parent and Source before assigning a Main Merchant.");
     if (rows.some(r => !Number.isFinite(r.partialAmountUsd) || r.partialAmountUsd < 0 || Math.abs(r.partialAmountUsd * 100 - Math.round(r.partialAmountUsd * 100)) > 0.000001 || Boolean(r.partialMerchantId) !== (r.partialAmountUsd > 0) || (!r.productParentId && r.partialMerchantId))) throw new Error("Choose a partial merchant and a valid USD amount, or leave both empty.");
     const parentIds = cleanIds(rows.map(r => r.productParentId));
     const sourceIds = cleanIds(rows.flatMap(r => r.sourceIds));
-    const merchantIds = cleanIds(rows.map(r => r.partialMerchantId));
+    const merchantIds = cleanIds(rows.flatMap(r => [r.mainMerchantId, r.partialMerchantId]));
     const groups = await prisma.$transaction(async tx => {
       const [parents, sources, merchants, items] = await Promise.all([
-        tx.productParent.findMany({ where: { id: { in: parentIds } }, select: { id: true, merchantId: true } }),
+        tx.productParent.findMany({ where: { id: { in: parentIds } }, select: { id: true } }),
         tx.orderSource.count({ where: { id: { in: sourceIds } } }),
         tx.merchant.count({ where: { id: { in: merchantIds } } }),
-        tx.adsCostItem.findMany({ where: { id: { in: rows.map(r=>r.id) } }, include: { productParent: { select: { merchantId: true } }, sources: true } }),
+        tx.adsCostItem.findMany({ where: { id: { in: rows.map(r=>r.id) } }, include: { sources: true } }),
       ]);
       if (parents.length !== parentIds.length || sources !== sourceIds.length || merchants !== merchantIds.length || items.length !== rows.length) throw new Error("A selected campaign, product, merchant or Source no longer exists.");
       const groups = new Set<string>();
       const byId = new Map(items.map(item=>[item.id,item]));
       for (const row of rows) {
         const existing = byId.get(row.id)!;
-        const owner = parents.find(p=>p.id===row.productParentId)?.merchantId || null;
-        if (row.partialMerchantId && (row.partialMerchantId === owner || row.partialAmountUsd > Number(existing.amountSpent))) throw new Error("Partial merchant must differ from the product owner and its amount must not exceed campaign spend.");
-        const detach = csvMappingSignature(existing.productParentId, csvSourceIds(existing), existing.productParent?.merchantId || null) !== csvMappingSignature(row.productParentId, row.sourceIds, owner);
+        const owner = row.mainMerchantId || null;
+        if (row.partialMerchantId && (row.partialMerchantId === owner || row.partialAmountUsd > Number(existing.amountSpent))) throw new Error("Partial merchant must differ from the Main Merchant and its amount must not exceed campaign spend.");
+        const detach = csvMappingSignature(existing.productParentId, csvSourceIds(existing), existing.mainMerchantId) !== csvMappingSignature(row.productParentId, row.sourceIds, owner);
         if (detach && existing.reportGroupId) groups.add(existing.reportGroupId);
         await tx.adsCostItem.update({ where: { id: row.id }, data: {
           productParentId: row.productParentId || null,
           sourceId: row.sourceIds[0] || null,
+          mainMerchantId: owner,
           partialMerchantId: row.partialMerchantId || null,
           partialAmountUsd: row.partialAmountUsd,
           ...(detach ? { reportGroupId: null } : {}),
@@ -113,7 +117,7 @@ export async function saveAdsCostMappings(input: MappingInput[]): Promise<Action
     }, { timeout: 30000, isolationLevel: "Serializable" });
     for (const group of groups) await cleanupAdsReportGroup(group);
     refreshCosts();
-    return { success: true, message: rows.length + " campaign mapping(s) saved. Costs are unchanged." };
+    return { success: true, message: rows.length + " campaign mapping(s) saved. Total spend is unchanged." };
   } catch (error) {
     return { success: false, message: error instanceof Error ? error.message : "Failed to save mappings." };
   }
@@ -124,37 +128,37 @@ export async function connectCsvCampaign(input: { itemId: string; targetId: stri
   try {
     if (!input.itemId || !input.targetId || (input.targetType !== "CSV" && input.targetType !== "META") || (input.targetType === "CSV" && input.itemId === input.targetId)) throw new Error("Choose a different mapped campaign.");
     const former = await prisma.$transaction(async tx => {
-      const current = await tx.adsCostItem.findUnique({ where: { id: input.itemId }, include: { productParent: { select: { merchantId: true } }, sources: true } });
+      const current = await tx.adsCostItem.findUnique({ where: { id: input.itemId }, include: { sources: true } });
       if (!current) throw new Error("Uploaded campaign not found.");
       let target: { id: string; productParentId: string; sourceIds: string[]; merchantId: string | null; reportGroupId: string | null };
       if (input.targetType === "CSV") {
-        const item = await tx.adsCostItem.findUnique({ where: { id: input.targetId }, include: { productParent: { select: { merchantId: true } }, sources: true } });
+        const item = await tx.adsCostItem.findUnique({ where: { id: input.targetId }, include: { sources: true } });
         if (!item?.productParentId || !csvSourceIds(item).length) throw new Error("Target CSV campaign must be mapped.");
-        target = { id: item.id, productParentId: item.productParentId, sourceIds: csvSourceIds(item), merchantId: item.productParent?.merchantId || null, reportGroupId: item.reportGroupId };
+        target = { id: item.id, productParentId: item.productParentId, sourceIds: csvSourceIds(item), merchantId: item.mainMerchantId, reportGroupId: item.reportGroupId };
       } else {
-        const m = await tx.metaCampaignMapping.findUnique({ where: { campaignId: input.targetId }, include: { sources: true, productParent: { select: { merchantId: true } }, campaign: { include: { adAccount: { select: { currency: true } } } } } });
+        const m = await tx.metaCampaignMapping.findUnique({ where: { campaignId: input.targetId }, include: { sources: true, campaign: { include: { adAccount: { select: { currency: true } } } } } });
         if (!m || !m.sources.length) throw new Error("Target Meta campaign must be mapped.");
         if (m.campaign.adAccount.currency.toUpperCase() !== "USD") throw new Error("CSV campaigns can only connect with USD campaigns.");
-        if ((m.merchantId || null) !== (m.productParent.merchantId || null)) throw new Error("Target campaign owner differs from current Product Parent ownership; review its mapping first.");
         target = { id: m.id, productParentId: m.productParentId, sourceIds: m.sources.map(s=>s.sourceId).sort(), merchantId: m.merchantId, reportGroupId: m.reportGroupId };
       }
       const currentIds = csvSourceIds(current);
       if (current.productParentId || currentIds.length) {
-        if (csvMappingSignature(current.productParentId,currentIds,current.productParent?.merchantId || null) !== csvMappingSignature(target.productParentId,target.sourceIds,target.merchantId)) throw new Error("Connected campaigns must have the same Product Parent, owner and Sources. Update the mapping first.");
+        if (csvMappingSignature(current.productParentId,currentIds,current.mainMerchantId) !== csvMappingSignature(target.productParentId,target.sourceIds,target.merchantId)) throw new Error("Connected campaigns must have the same Product Parent, Main Merchant and Sources. Update the mapping first.");
       }
+      if (target.merchantId && current.partialMerchantId === target.merchantId && Number(current.partialAmountUsd) > 0) throw new Error("Clear or change the partial merchant before connecting to this Main Merchant.");
       const groupId = target.reportGroupId || (await tx.metaCampaignReportGroup.create({ data: {}, select: { id: true } })).id;
       if (!target.reportGroupId) {
         if (input.targetType === "CSV") await tx.adsCostItem.update({ where: { id: target.id }, data: { reportGroupId: groupId } });
         else await tx.metaCampaignMapping.update({ where: { id: target.id }, data: { reportGroupId: groupId } });
       }
-      await tx.adsCostItem.update({ where: { id: current.id }, data: { productParentId: target.productParentId, sourceId: target.sourceIds[0], reportGroupId: groupId } });
+      await tx.adsCostItem.update({ where: { id: current.id }, data: { productParentId: target.productParentId, sourceId: target.sourceIds[0], mainMerchantId: target.merchantId, reportGroupId: groupId } });
       await tx.adsCostItemSource.deleteMany({ where: { itemId: current.id } });
       await tx.adsCostItemSource.createMany({ data: target.sourceIds.map(sourceId=>({ itemId: current.id, sourceId })) });
       return current.reportGroupId && current.reportGroupId !== groupId ? current.reportGroupId : null;
     }, { timeout: 15000, isolationLevel: "Serializable" });
     await cleanupAdsReportGroup(former);
     refreshCosts();
-    return { success: true, message: "Campaign connected. Product and Sources match; each historical spend row stays intact." };
+    return { success: true, message: "Campaign connected. Product, Main Merchant and Sources match; each historical spend row stays intact." };
   } catch (error) { return { success: false, message: error instanceof Error ? error.message : "Connection failed." }; }
 }
 

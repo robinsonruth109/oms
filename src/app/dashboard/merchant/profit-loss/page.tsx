@@ -120,7 +120,7 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
           negative
         />
         <Metric
-          label="Meta Ads (BDT)"
+          label="Ads Cost (BDT)"
           value={formatTaka(report.metaAds)}
           sub="Campaign spend allocated to this Merchant"
           icon={Megaphone}
@@ -129,7 +129,7 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
         <Metric
           label="Selected Period Ads (USD)"
           value={"$" + report.metaAdsUsd.toFixed(2)}
-          sub={from === to ? "Daily Meta spend in USD" : "Selected date-range Meta spend in USD"}
+          sub={from === to ? "Daily ads spend in USD" : "Selected date-range ads spend in USD"}
           icon={Megaphone}
           negative
         />
@@ -220,10 +220,10 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
         <section className="overflow-hidden rounded-3xl border bg-white shadow-sm">
           <div className="border-b px-5 py-4">
             <h2 className="text-lg font-bold text-slate-950">
-              Meta Ads Applied
+              Ads Cost Applied
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Spend is selected by the Merchant column in Ads Cost Sync.
+              Includes attributed Meta sync and CSV uploads; overlapping spend is counted once.
             </p>
           </div>
           <div className="max-h-[520px] overflow-auto">
@@ -231,7 +231,7 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
               <thead className="sticky top-0 bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3 text-left">Date / Campaign</th>
-                  <th className="px-4 py-3 text-right">Meta Amount</th>
+                  <th className="px-4 py-3 text-right">Ads Amount</th>
                   <th className="px-4 py-3 text-right">BDT Applied</th>
                 </tr>
               </thead>
@@ -255,7 +255,7 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
                 {!report.adRows.length ? (
                   <tr>
                     <td colSpan={3} className="px-4 py-8 text-center text-slate-500">
-                      No Merchant-mapped Meta spend in this period.
+                      No Merchant-mapped ads spend in this period.
                     </td>
                   </tr>
                 ) : null}
@@ -402,7 +402,7 @@ export default async function MerchantProfitLossPage({ searchParams }: Props) {
         </p>
         <p className="mt-2">
           <strong>Net Profit</strong> = Delivered Revenue − Product COGS −
-          Pathao Delivery Cost − Pathao Paid Return Cost − Meta Ads − Merchant
+          Pathao Delivery Cost − Pathao Paid Return Cost − Ads Cost − Merchant
           Operating Cost.
         </p>
       </section>

@@ -268,7 +268,7 @@ export default async function MerchantDashboardPage({ searchParams }: Props) {
           value={formatTaka(report.deliveryCost)}
         />
         <Mini label="Pathao Return Cost" value={formatTaka(report.returnCost)} />
-        <Mini label="Meta Ads (BDT)" value={formatTaka(report.metaAds)} />
+        <Mini label="Ads Cost (BDT)" value={formatTaka(report.metaAds)} />
         <Mini label="Ads Spend (USD)" value={formatUsd(report.metaAdsUsd)} />
         <Mini
           label="Operating Cost"
